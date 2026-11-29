@@ -1,0 +1,176 @@
+<title>Agent Farm Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one wide figure that scrolls inside its own frame, then a status list. Solid = built, dashed = planned, amber = needs attention. */
+:root {
+  --bg: #F2F4F6; --surface: #FFFFFF; --ink: #16222C; --muted: #566774; --line: #D3DAE0;
+  --accent: #0A6C8C; --accent-soft: #DCEEF4; --ok: #1F7A4D; --warn: #B45309; --warn-soft: #FBEBD3;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F161C; --surface: #17212A; --ink: #E6EDF2; --muted: #93A4B1; --line: #2A3844;
+    --accent: #4FB6D6; --accent-soft: #14323F; --ok: #52C28A; --warn: #E8A64F; --warn-soft: #3A2B14; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F161C; --surface: #17212A; --ink: #E6EDF2; --muted: #93A4B1; --line: #2A3844;
+  --accent: #4FB6D6; --accent-soft: #14323F; --ok: #52C28A; --warn: #E8A64F; --warn-soft: #3A2B14; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; padding-inline: 16px; padding-block: 32px 64px; }
+.wrap { max-width: 1040px; margin-inline: auto; display: flex; flex-direction: column; gap: 32px; }
+h1, h2 { font-family: var(--font-display); margin: 0; line-height: 1.1; text-wrap: balance; }
+h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); letter-spacing: -0.02em; }
+h2 { font-size: 1.4rem; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }
+.lede { color: var(--muted); font-size: 1.05rem; }
+header { display: flex; flex-direction: column; gap: 12px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: 0.9rem; max-width: 72ch; }
+svg { display: block; min-width: 940px; width: 100%; height: auto; color: var(--ink); }
+.box { fill: var(--surface); stroke: var(--ink); stroke-width: 1.3; }
+.core { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.plan { fill: none; stroke: var(--muted); stroke-width: 1.3; stroke-dasharray: 6 4; }
+.warnbox { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.3; }
+.group { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; }
+.wire { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.wire-plan { fill: none; stroke: var(--muted); stroke-width: 1.3; stroke-dasharray: 5 4; }
+.t-b { font-family: var(--font-body); font-size: 13px; font-weight: 600; fill: currentColor; }
+.t-m { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+.t-l { font-family: var(--font-mono); font-size: 11px; fill: var(--accent); }
+.t-w { font-family: var(--font-mono); font-size: 11px; fill: var(--warn); }
+.col { font-family: var(--font-mono); font-size: 11px; letter-spacing: 1.5px; fill: var(--muted); }
+.d-ok { fill: var(--ok); } .d-plan { fill: none; stroke: var(--muted); stroke-width: 1.3; } .d-warn { fill: var(--warn); }
+.ah { fill: var(--ink); } .ah-p { fill: var(--muted); }
+.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel h3 { margin: 0; font-family: var(--font-mono); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.1em; }
+.panel.built h3 { color: var(--ok); } .panel.attn h3 { color: var(--warn); } .panel.next h3 { color: var(--muted); }
+.panel ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 6px; font-size: 0.93rem; }
+.scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">Project map · D:\Ben\Ai farm</span>
+  <h1>Agent Farm Map</h1>
+  <p class="lede">What exists today and what is still to build. Solid boxes work now, dashed boxes are planned, and the amber box needs your attention.</p>
+</header>
+
+<figure>
+  <div class="scroll" tabindex="0">
+  <svg viewBox="0 0 1000 620" role="img" aria-label="Project map. Puzzles and a run script feed an agent loop on the host. The loop calls model APIs through adapters, runs tools inside a no-network container, and writes JSONL traces that become an HTML report. Planned: harness configs, a parallel runner with race referee, harder puzzles, and an LLM judge.">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+      <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-p"/></marker>
+    </defs>
+
+    <text class="col" x="20" y="26">INPUTS</text>
+    <text class="col" x="240" y="26">RUNNERS</text>
+    <text class="col" x="480" y="26">AGENT, ON YOUR PC</text>
+    <text class="col" x="760" y="26">MODEL APIS</text>
+
+    <!-- inputs -->
+    <rect class="box" x="20" y="70" width="190" height="70" rx="3"/><circle class="d-ok" cx="198" cy="82" r="5"/>
+    <text class="t-b" x="34" y="96">Puzzles × 7</text><text class="t-m" x="34" y="114">generator + checker</text><text class="t-m" x="34" y="129">answers kept hidden</text>
+    <rect class="plan" x="20" y="170" width="190" height="70" rx="3"/><circle class="d-plan" cx="198" cy="182" r="5"/>
+    <text class="t-b" x="34" y="196">Harness configs</text><text class="t-m" x="34" y="214">prompt, tools, memory</text><text class="t-m" x="34" y="229">+ what agent is told</text>
+    <rect class="plan" x="20" y="270" width="190" height="60" rx="3"/><circle class="d-plan" cx="198" cy="282" r="5"/>
+    <text class="t-b" x="34" y="296">Harder puzzles</text><text class="t-m" x="34" y="314">so scores stop at 1.0</text>
+
+    <!-- runners -->
+    <rect class="box" x="240" y="70" width="190" height="70" rx="3"/><circle class="d-ok" cx="418" cy="82" r="5"/>
+    <text class="t-b" x="254" y="96">run_one.py</text><text class="t-m" x="254" y="114">one agent, one puzzle</text><text class="t-m" x="254" y="129">prints every step</text>
+    <rect class="plan" x="240" y="170" width="190" height="70" rx="3"/><circle class="d-plan" cx="418" cy="182" r="5"/>
+    <text class="t-b" x="254" y="196">Runner + referee</text><text class="t-m" x="254" y="214">parallel races, budget</text><text class="t-m" x="254" y="229">cap, kill switch</text>
+
+    <line class="wire" x1="210" y1="105" x2="238" y2="105" marker-end="url(#a)"/>
+    <line class="wire-plan" x1="210" y1="205" x2="238" y2="205" marker-end="url(#ap)"/>
+    <line class="wire-plan" x1="335" y1="170" x2="335" y2="142" marker-end="url(#ap)"/>
+    <text class="t-m" x="343" y="160">wraps</text>
+
+    <!-- agent loop -->
+    <rect class="core" x="480" y="110" width="200" height="90" rx="3"/><circle class="d-ok" cx="668" cy="122" r="5"/>
+    <text class="t-b" x="494" y="136">Agent loop</text><text class="t-m" x="494" y="154">~100 lines, neutral history</text><text class="t-m" x="494" y="170">API keys stay here</text><text class="t-m" x="494" y="186">never enter the box</text>
+    <polyline class="wire" points="430,105 460,105 460,135 478,135" marker-end="url(#a)"/>
+    <polyline class="wire-plan" points="430,205 460,205 460,175 478,175" marker-end="url(#ap)"/>
+
+    <!-- model APIs -->
+    <rect class="group" x="745" y="36" width="250" height="284" rx="6"/>
+    <line class="wire" x1="680" y1="155" x2="743" y2="155" marker-start="url(#a)" marker-end="url(#a)"/>
+    <text class="t-l" x="690" y="147">calls</text><text class="t-m" x="684" y="172">via adapters</text>
+
+    <rect class="warnbox" x="760" y="52" width="220" height="56" rx="3"/><circle class="d-warn" cx="968" cy="64" r="5"/>
+    <text class="t-b" x="774" y="75">Anthropic · Haiku</text><text class="t-w" x="774" y="95">key rejected (401), replace it</text>
+    <rect class="plan" x="760" y="118" width="220" height="56" rx="3"/><circle class="d-plan" cx="968" cy="130" r="5"/>
+    <text class="t-b" x="774" y="141">Gemini Flash</text><text class="t-m" x="774" y="161">adapter written, untested</text>
+    <rect class="plan" x="760" y="184" width="220" height="56" rx="3"/><circle class="d-plan" cx="968" cy="196" r="5"/>
+    <text class="t-b" x="774" y="207">Groq</text><text class="t-m" x="774" y="227">adapter written, untested</text>
+    <rect class="plan" x="760" y="250" width="220" height="56" rx="3"/><circle class="d-plan" cx="968" cy="262" r="5"/>
+    <text class="t-b" x="774" y="273">OpenRouter</text><text class="t-m" x="774" y="293">adapter written, untested</text>
+
+    <!-- sandbox -->
+    <line class="wire" x1="580" y1="200" x2="580" y2="298" marker-end="url(#a)"/>
+    <text class="t-l" x="590" y="250">tool calls</text><text class="t-m" x="590" y="266">docker exec</text>
+    <rect class="box" x="480" y="300" width="200" height="170" rx="6"/><circle class="d-ok" cx="668" cy="312" r="5"/>
+    <text class="t-b" x="494" y="324">Sandbox container</text>
+    <rect class="core" x="500" y="338" width="160" height="40" rx="3"/><text class="t-b" x="512" y="356">Tools</text><text class="t-m" x="512" y="371">bash, read, write</text>
+    <rect class="core" x="500" y="392" width="160" height="40" rx="3"/><text class="t-b" x="512" y="410">Workspace</text><text class="t-m" x="512" y="425">throwaway files</text>
+    <text class="t-m" x="494" y="454">no network · non-root · capped</text>
+
+    <!-- checkers -->
+    <rect class="box" x="240" y="340" width="190" height="90" rx="3"/><circle class="d-ok" cx="418" cy="352" r="5"/>
+    <text class="t-b" x="254" y="366">Checkers</text><text class="t-m" x="254" y="384">run on the host</text><text class="t-m" x="254" y="400">scored after every turn</text><text class="t-m" x="254" y="416">fix_bug: sealed box</text>
+    <line class="wire" x1="430" y1="412" x2="498" y2="412" marker-end="url(#a)"/>
+    <text class="t-l" x="440" y="404">reads</text>
+
+    <!-- traces and report -->
+    <polyline class="wire" points="680,188 720,188 720,395 758,395" marker-end="url(#a)"/>
+    <text class="t-l" x="728" y="300">trace</text>
+    <rect class="box" x="760" y="360" width="220" height="70" rx="3"/><circle class="d-ok" cx="968" cy="372" r="5"/>
+    <text class="t-b" x="774" y="386">results/*.jsonl</text><text class="t-m" x="774" y="404">every request, reply,</text><text class="t-m" x="774" y="419">tool output, token count</text>
+    <line class="wire" x1="870" y1="430" x2="870" y2="478" marker-end="url(#a)"/>
+    <text class="t-l" x="880" y="458">view.py</text>
+    <rect class="core" x="760" y="480" width="220" height="70" rx="3"/><circle class="d-ok" cx="968" cy="492" r="5"/>
+    <text class="t-b" x="774" y="506">report.html</text><text class="t-m" x="774" y="524">score matrix, timelines,</text><text class="t-m" x="774" y="539">side-by-side compare</text>
+
+    <rect class="plan" x="480" y="500" width="200" height="70" rx="3"/><circle class="d-plan" cx="668" cy="512" r="5"/>
+    <text class="t-b" x="494" y="526">LLM judge</text><text class="t-m" x="494" y="544">rates behavior from</text><text class="t-m" x="494" y="559">traces, flags shortcuts</text>
+    <line class="wire-plan" x1="680" y1="535" x2="758" y2="535" marker-end="url(#ap)"/>
+    <text class="t-m" x="690" y="527">adds scores</text>
+
+    <!-- legend -->
+    <rect class="box" x="20" y="590" width="26" height="14" rx="2"/><text class="t-m" x="54" y="601">built and working</text>
+    <rect class="plan" x="200" y="590" width="26" height="14" rx="2"/><text class="t-m" x="234" y="601">planned or untested</text>
+    <rect class="warnbox" x="400" y="590" width="26" height="14" rx="2"/><text class="t-m" x="434" y="601">needs attention</text>
+  </svg>
+  </div>
+  <figcaption>The agent loop runs on your PC with your keys. Only tool commands run inside the sealed container, and checkers read the workspace from outside so an agent never grades itself.</figcaption>
+</figure>
+
+<section class="lists">
+  <div class="panel built"><h3>Built</h3><ul>
+    <li>Sealed tool container, 6 isolation checks pass</li>
+    <li>Raw agent loop with three tools</li>
+    <li>Seven puzzles with partial-credit checkers</li>
+    <li>Full JSONL logging and the HTML report</li>
+  </ul></div>
+  <div class="panel attn"><h3>Needs attention</h3><ul>
+    <li>Anthropic key returns 401, so no new runs yet</li>
+    <li>Gemini, Groq and OpenRouter adapters have not made a live call</li>
+    <li>Haiku scored 1.0 everywhere, so puzzles are too easy</li>
+  </ul></div>
+  <div class="panel next"><h3>Still to build</h3><ul>
+    <li>Parallel runner, cost meter, kill switch</li>
+    <li>Race referee and live view</li>
+    <li>Harness configs and the framing experiment</li>
+    <li>LLM judge and harder puzzles</li>
+  </ul></div>
+</section>
+</div>

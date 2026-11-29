@@ -1,0 +1,7 @@
+{
+  "name": "minimal",
+  "system": "Complete the task.",
+  "tools": ["bash", "read_file", "write_file"],
+  "context": {"mode": "keep"},
+  "max_turns": 15
+}

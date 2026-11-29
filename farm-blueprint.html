@@ -1,0 +1,311 @@
+<title>Agent Farm Blueprint</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; diagrams and tables scroll inside their own wrappers. Blueprint feel: cool paper, teal ink for structure, orange only for the race. */
+:root {
+  --bg: #F2F4F6;
+  --surface: #FFFFFF;
+  --ink: #16222C;
+  --muted: #566774;
+  --line: #D3DAE0;
+  --accent: #0A6C8C;
+  --accent-soft: #DCEEF4;
+  --race: #C2410C;
+  --race-soft: #FBE7DC;
+  --ok: #1F7A4D;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F161C; --surface: #17212A; --ink: #E6EDF2; --muted: #93A4B1; --line: #2A3844;
+    --accent: #4FB6D6; --accent-soft: #14323F; --race: #FB8A52; --race-soft: #3A2217; --ok: #52C28A;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F161C; --surface: #17212A; --ink: #E6EDF2; --muted: #93A4B1; --line: #2A3844;
+  --accent: #4FB6D6; --accent-soft: #14323F; --race: #FB8A52; --race-soft: #3A2217; --ok: #52C28A;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; padding-inline: 16px; padding-block: 32px 64px; }
+.wrap { max-width: 980px; margin-inline: auto; display: flex; flex-direction: column; gap: 56px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.1; }
+h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: clamp(1.5rem, 3.5vw, 2rem); font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.88em; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }
+.race-sec .eyebrow { color: var(--race); }
+.lede { color: var(--muted); font-size: 1.1rem; }
+header { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { font-family: var(--font-mono); font-size: 0.78rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+section { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: 0.9rem; max-width: 72ch; }
+svg { display: block; min-width: 720px; width: 100%; height: auto; color: var(--ink); }
+.box { fill: var(--surface); stroke: var(--ink); stroke-width: 1.25; }
+.box-in { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.25; }
+.group { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
+.wire { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.wire-accent { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.t { font-family: var(--font-body); font-size: 13px; fill: currentColor; }
+.t-b { font-family: var(--font-body); font-size: 13px; font-weight: 600; fill: currentColor; }
+.t-m { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+.t-l { font-family: var(--font-mono); font-size: 11px; fill: var(--accent); }
+.arrow-head { fill: var(--ink); }
+.arrow-head-a { fill: var(--accent); }
+
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); font-weight: 500; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+td:first-child { white-space: nowrap; }
+.tbl { min-width: 560px; }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel ul, .steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 6px; }
+.steps { gap: 10px; max-width: 72ch; }
+.steps li::marker { font-family: var(--font-mono); color: var(--race); }
+
+.lanes { display: flex; flex-direction: column; gap: 14px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.lane { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 4px 12px; align-items: center; }
+.pos { font-family: var(--font-display); font-weight: 700; font-size: 1.4rem; text-align: center; color: var(--muted); }
+.lane.win .pos { color: var(--race); }
+.lane-name { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 0.93rem; }
+.lane-name .mono { color: var(--muted); }
+.track { grid-column: 2; position: relative; height: 14px; border-radius: 2px; background: var(--race-soft); overflow: hidden; }
+.track > i { position: absolute; inset: 0 auto 0 0; background: var(--race); }
+.lane.dnf .track > i { background: var(--muted); }
+.flag { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; background: repeating-conic-gradient(var(--ink) 0 25%, var(--surface) 0 50%) 0 0 / 8px 8px; }
+.tag { align-self: flex-start; font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; padding: 3px 8px; border-radius: 3px; background: var(--race-soft); color: var(--race); }
+.note { padding: 14px 16px; border-left: 3px solid var(--accent); background: var(--accent-soft); max-width: 72ch; font-size: 0.95rem; }
+.race-sec .note { border-left-color: var(--race); background: var(--race-soft); }
+footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--line); padding-top: 20px; }
+a:focus-visible, .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <span class="eyebrow">Blueprint · v0.1 · D:\Ben\Ai farm</span>
+  <h1>Agent Farm</h1>
+  <p class="lede">A local lab for running many small agents side by side, each in its own Docker container, to see how the harness around a model changes what it does.</p>
+  <div class="facts">
+    <span class="chip">Python</span>
+    <span class="chip">Docker Desktop</span>
+    <span class="chip">Raw API loop first</span>
+    <span class="chip">Claude Haiku</span>
+    <span class="chip">Synthetic puzzles</span>
+    <span class="chip">Under $5 per run</span>
+  </div>
+</header>
+
+<section id="architecture">
+  <span class="eyebrow">Architecture</span>
+  <h2>One runner, many sealed containers</h2>
+  <p>The runner on your machine takes a puzzle and a harness config, starts a container for each pairing, and watches. The container holds the agent loop and a throwaway workspace. The only thing that leaves it is calls to the model API and a trace file.</p>
+  <figure>
+    <div class="scroll" tabindex="0">
+    <svg viewBox="0 0 910 440" role="img" aria-label="Puzzles, harness configs and limits feed the runner. The runner spawns N containers, each with an agent loop, tools and a workspace. Containers call the Anthropic API and write JSONL traces, which the analyzer reads. The runner polls the workspace with the puzzle checker.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow-head"/></marker>
+        <marker id="aha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow-head-a"/></marker>
+      </defs>
+
+      <text class="t-m" x="20" y="28">INPUTS</text>
+      <rect class="box" x="20" y="100" width="170" height="60" rx="3"/>
+      <text class="t-b" x="34" y="125">Puzzles</text><text class="t-m" x="34" y="144">generator + checker</text>
+      <rect class="box" x="20" y="180" width="170" height="60" rx="3"/>
+      <text class="t-b" x="34" y="205">Harness configs</text><text class="t-m" x="34" y="224">prompt, tools, memory</text>
+      <rect class="box" x="20" y="260" width="170" height="60" rx="3"/>
+      <text class="t-b" x="34" y="285">Limits</text><text class="t-m" x="34" y="304">turns, tokens, $, time</text>
+      <line class="wire" x1="190" y1="130" x2="248" y2="130" marker-end="url(#ah)"/>
+      <line class="wire" x1="190" y1="210" x2="248" y2="210" marker-end="url(#ah)"/>
+      <line class="wire" x1="190" y1="290" x2="248" y2="290" marker-end="url(#ah)"/>
+
+      <text class="t-m" x="250" y="28">HOST</text>
+      <rect class="box-in" x="250" y="100" width="170" height="220" rx="3"/>
+      <text class="t-b" x="266" y="128">Runner</text>
+      <text class="t-m" x="266" y="150">starts containers</text>
+      <text class="t-m" x="266" y="168">spends the budget</text>
+      <text class="t-m" x="266" y="186">kills runaways</text>
+      <text class="t-m" x="266" y="204">scores with checker</text>
+      <text class="t-m" x="266" y="222">collects traces</text>
+
+      <line class="wire-accent" x1="420" y1="170" x2="498" y2="170" marker-end="url(#aha)"/>
+      <text class="t-l" x="428" y="162">spawn</text>
+      <text class="t-m" x="428" y="188">config+seed</text>
+      <line class="wire-accent" x1="498" y1="290" x2="420" y2="290" marker-end="url(#aha)"/>
+      <text class="t-l" x="428" y="282">poll</text>
+      <text class="t-m" x="428" y="308">checker</text>
+
+      <text class="t-m" x="500" y="28">CONTAINER × N</text>
+      <rect class="group" x="500" y="40" width="200" height="340" rx="6"/>
+      <rect class="box" x="520" y="68" width="160" height="60" rx="3"/>
+      <text class="t-b" x="534" y="93">Agent loop</text><text class="t-m" x="534" y="112">the harness lives here</text>
+      <rect class="box" x="520" y="168" width="160" height="60" rx="3"/>
+      <text class="t-b" x="534" y="193">Tools</text><text class="t-m" x="534" y="212">bash, read, write</text>
+      <rect class="box" x="520" y="268" width="160" height="60" rx="3"/>
+      <text class="t-b" x="534" y="293">Workspace</text><text class="t-m" x="534" y="312">throwaway files</text>
+      <line class="wire" x1="600" y1="128" x2="600" y2="166" marker-end="url(#ah)"/>
+      <line class="wire" x1="600" y1="228" x2="600" y2="266" marker-end="url(#ah)"/>
+      <text class="t-m" x="520" y="360">CPU, RAM and network capped</text>
+
+      <text class="t-m" x="750" y="28">OUTSIDE</text>
+      <rect class="box" x="750" y="48" width="140" height="80" rx="3"/>
+      <text class="t-b" x="764" y="76">Anthropic API</text><text class="t-m" x="764" y="96">key injected as env</text><text class="t-m" x="764" y="112">never in workspace</text>
+      <line class="wire" x1="680" y1="98" x2="748" y2="98" marker-start="url(#ah)" marker-end="url(#ah)"/>
+      <text class="t-l" x="684" y="90">calls</text>
+
+      <rect class="box" x="750" y="210" width="140" height="80" rx="3"/>
+      <text class="t-b" x="764" y="238">results/</text><text class="t-m" x="764" y="258">one JSONL per run</text><text class="t-m" x="764" y="274">every step logged</text>
+      <line class="wire" x1="680" y1="250" x2="748" y2="250" marker-end="url(#ah)"/>
+      <text class="t-l" x="684" y="242">trace</text>
+
+      <rect class="box-in" x="750" y="340" width="140" height="60" rx="3"/>
+      <text class="t-b" x="764" y="366">Analyze</text><text class="t-m" x="764" y="384">compare, replay</text>
+      <line class="wire" x1="820" y1="290" x2="820" y2="338" marker-end="url(#ah)"/>
+    </svg>
+    </div>
+    <figcaption>Everything the runner decides sits outside the container. Everything the agent can touch sits inside it. The checker reads the workspace from outside, so the agent never grades itself.</figcaption>
+  </figure>
+</section>
+
+<section id="layout">
+  <span class="eyebrow">Folder layout</span>
+  <h2>What goes where</h2>
+  <div class="scroll" tabindex="0">
+  <table class="tbl">
+    <thead><tr><th>Folder</th><th>Holds</th><th>Why it's separate</th></tr></thead>
+    <tbody>
+      <tr><td><code>agent/</code></td><td>The raw loop, about 100 lines: call the model, run tool calls, append results, repeat.</td><td>Stays small so you can read all of it.</td></tr>
+      <tr><td><code>harness/</code></td><td>Swappable settings: system prompt, tool set, memory, context policy, step limit.</td><td>The experiment variable. One change per experiment.</td></tr>
+      <tr><td><code>puzzles/</code></td><td>Generators that make a variant from a seed, plus a checker that returns a score from 0 to 1.</td><td>Fixed seeds make runs comparable.</td></tr>
+      <tr><td><code>farm/</code></td><td>The runner: spawn, limits, kill switch, cost meter.</td><td>Keeps infrastructure out of the agent.</td></tr>
+      <tr><td><code>results/</code></td><td>One JSONL trace per run: messages, tool calls, tokens, cost, score.</td><td>The traces are the learning material.</td></tr>
+      <tr><td><code>analyze/</code></td><td>Comparison tables and trace replay.</td><td>Re-run analysis without re-running agents.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="phases">
+  <span class="eyebrow">Build order</span>
+  <h2>Six phases, each with one lesson</h2>
+  <div class="scroll" tabindex="0">
+  <table class="tbl">
+    <thead><tr><th>Phase</th><th>You build</th><th>You learn</th></tr></thead>
+    <tbody>
+      <tr><td>1 · Hello, loop</td><td>Bare loop with two tools, run in one container, raw messages printed.</td><td>Tool-call format, context growth, what "done" means.</td></tr>
+      <tr><td>2 · Puzzles</td><td>5 to 8 synthetic puzzles with generated variants and automatic checkers.</td><td>What to measure, and what a flaky test looks like.</td></tr>
+      <tr><td>3 · The farm</td><td>Parallel containers, JSONL logging, cost meter, kill switch.</td><td>Run-to-run variance: same agent, same puzzle, different result.</td></tr>
+      <tr><td>4 · Harness experiments</td><td>One knob at a time, 10 or more seeds per setting.</td><td>Which settings matter and which are folklore.</td></tr>
+      <tr><td>5 · Failure analysis</td><td>Read the worst traces and sort them into causes.</td><td>Looping, tool misuse, lost context, giving up early.</td></tr>
+      <tr><td>6 · Frameworks</td><td>Port the same puzzles to the Claude Agent SDK or another framework.</td><td>How other harnesses compare with your own.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="knobs">
+  <span class="eyebrow">Harness knobs</span>
+  <h2>What you can vary</h2>
+  <div class="two">
+    <div class="panel"><h3>Instructions</h3><ul>
+      <li>System prompt: none, terse, detailed</li>
+      <li>Plan first or act first</li>
+      <li>A self-check step before finishing</li></ul></div>
+    <div class="panel"><h3>Tools</h3><ul>
+      <li>Few tools or many</li>
+      <li>Clear or vague tool descriptions</li>
+      <li>Error messages that help or don't</li></ul></div>
+    <div class="panel"><h3>Context and memory</h3><ul>
+      <li>Keep everything, truncate, or summarize</li>
+      <li>Scratchpad file or none</li>
+      <li>Step and token budgets</li></ul></div>
+  </div>
+</section>
+
+<section id="race" class="race-sec">
+  <span class="eyebrow">Race mode</span>
+  <h2>Agents against each other, same puzzle, same start</h2>
+  <p>A race is one puzzle run by several contestants at once. A contestant is a harness config, and later a model or a framework. The referee starts them together and ranks them by who passes the checker first.</p>
+
+  <h3>How a race runs</h3>
+  <ol class="steps">
+    <li><strong>Draw.</strong> The referee picks a puzzle and a seed, then copies identical workspaces, one per contestant.</li>
+    <li><strong>Grid.</strong> All containers start and wait at the line. Nothing talks to the API yet, so slow startup can't help or hurt anyone.</li>
+    <li><strong>Go.</strong> The referee releases every container at the same moment and starts the clock.</li>
+    <li><strong>Referee timing.</strong> Once a second, the referee runs the checker on each workspace from outside. A finish time is the first moment the score reaches 1.0. The agent's own "I'm done" counts for nothing.</li>
+    <li><strong>Flag.</strong> The race ends when everyone finishes, the clock runs out, or a contestant hits its spend cap. Stragglers get a DNF with their last score.</li>
+    <li><strong>Replay.</strong> The traces are saved. The most useful moment is usually where two contestants first did something different.</li>
+  </ol>
+
+  <figure>
+    <div class="lanes" role="img" aria-label="Example race: four lanes with finish order, progress bars, times and costs.">
+      <span class="tag">Example data, not real results</span>
+      <div class="lane win"><span class="pos">1</span><div class="lane-name"><span><strong>A</strong> · bare loop, no prompt</span><span class="mono">1:12 · 14 steps · 38k tok · $0.04</span></div><div class="track"><i style="width:100%"></i><span class="flag"></span></div></div>
+      <div class="lane"><span class="pos">2</span><div class="lane-name"><span><strong>B</strong> · terse prompt + scratchpad</span><span class="mono">1:41 · 19 steps · 52k tok · $0.06</span></div><div class="track"><i style="width:100%"></i><span class="flag"></span></div></div>
+      <div class="lane"><span class="pos">3</span><div class="lane-name"><span><strong>C</strong> · summarizes old context</span><span class="mono">2:05 · 17 steps · 29k tok · $0.03</span></div><div class="track"><i style="width:100%"></i><span class="flag"></span></div></div>
+      <div class="lane dnf"><span class="pos">DNF</span><div class="lane-name"><span><strong>D</strong> · many tools, plan first</span><span class="mono">timeout · score 0.7 · 40 steps · $0.11</span></div><div class="track"><i style="width:70%"></i><span class="flag"></span></div></div>
+    </div>
+    <figcaption>Bar length is the checker's score at the end. That only works if each puzzle's checker gives partial credit, so design them to return a fraction (7 of 10 files sorted) and not just pass or fail.</figcaption>
+  </figure>
+
+  <h3>Race formats</h3>
+  <div class="two">
+    <div class="panel"><h3>Sprint</h3><p>One puzzle, one seed, all contestants. Quick to watch and good for first experiments.</p></div>
+    <div class="panel"><h3>Gauntlet</h3><p>Five puzzles of rising difficulty, with points for each. Shows who is fast and who is only fast on easy ones.</p></div>
+    <div class="panel"><h3>Marathon</h3><p>One long puzzle that needs many steps, where context management decides who finishes.</p></div>
+    <div class="panel"><h3>Bracket</h3><p>Head-to-head rounds with the loser dropping out. Fun, but noisy, so use it for entertainment and not for conclusions.</p></div>
+  </div>
+
+  <h3>Scoring a season</h3>
+  <p>One race says little because results vary from run to run. Run a season of 20 seeds per puzzle and add up points per race: 10, 7, 5, 3, 2, 1 for first to sixth, and 0 for a DNF. Keep three separate tables, because the winners differ.</p>
+  <div class="scroll" tabindex="0">
+  <table class="tbl">
+    <thead><tr><th>Table</th><th>Measures</th><th>Question it answers</th></tr></thead>
+    <tbody>
+      <tr><td>Speed</td><td>Wall-clock time to a passing score</td><td>Who gets there first?</td></tr>
+      <tr><td>Thrift</td><td>Tokens and dollars spent to pass</td><td>Who gets there cheaply?</td></tr>
+      <tr><td>Reliability</td><td>Share of seeds that pass at all</td><td>Who gets there every time?</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Rules that keep it fair</h3>
+  <ul class="steps">
+    <li>Change one thing between contestants. In a harness league the model, temperature and puzzle stay identical and only the harness differs.</li>
+    <li>Wall-clock time is noisy because API latency changes. Always record steps and tokens beside it, and trust those more.</li>
+    <li>Same CPU, memory, spend cap and turn limit for everyone.</li>
+    <li>Rotate lane assignments and run each seed more than once, so no contestant benefits from starting order or a lucky draw.</li>
+    <li>Keep a plain no-frills loop in every race as the control. A harness only counts as better if it beats the control.</li>
+  </ul>
+
+  <div class="note"><strong>Leagues to try, in order.</strong> Harness league first (same model, different harness). Then a model league (same harness, Haiku against Sonnet). Last, a framework league once you add the Claude Agent SDK or another framework.</div>
+
+  <h3>Watching it live</h3>
+  <p>The simplest live view is a small terminal or browser dashboard that tails the JSONL files and draws one bar per contestant, like the figure above, updating from the checker's score each second. It needs no extra infrastructure because the runner already collects the data.</p>
+</section>
+
+<section id="open">
+  <span class="eyebrow">Still open</span>
+  <h2>Decisions for later</h2>
+  <ul class="steps">
+    <li>Which framework to add after the raw loop (Claude Agent SDK, OpenAI Agents SDK, smolagents, LangGraph).</li>
+    <li>Whether race results feed an Elo rating or stay as season points.</li>
+    <li>Whether the live race view is a terminal screen or a local web page.</li>
+  </ul>
+</section>
+
+<footer>Needed to start: an Anthropic API key in an environment variable (never written to a file by Claude) and Docker Desktop running.</footer>
+
+</div>

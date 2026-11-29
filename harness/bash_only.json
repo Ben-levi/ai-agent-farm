@@ -1,0 +1,7 @@
+{
+  "name": "bash_only",
+  "system": "You are an agent working in a sandbox. Use the tools to complete the task, then stop.",
+  "tools": ["bash"],
+  "context": {"mode": "keep"},
+  "max_turns": 15
+}

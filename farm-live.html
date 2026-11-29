@@ -1,0 +1,354 @@
+<title>Agent Farm Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<style>
+/* Layout: a control bar on top, three tabs below. Live cards use a wrapping grid so the page works from phone width to a wide window.
+   Colour carries state: teal = working, green = finished, amber = stale or attention, red = error or stop. Orange marks race lanes. */
+:root {
+  --bg: #F2F4F6; --surface: #FFFFFF; --ink: #16222C; --muted: #566774; --line: #D3DAE0; --code: #EEF1F4;
+  --accent: #0A6C8C; --accent-soft: #DCEEF4; --ok: #1F7A4D; --warn: #B45309; --bad: #C0392B; --race: #C2410C;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F161C; --surface: #17212A; --ink: #E6EDF2; --muted: #93A4B1; --line: #2A3844; --code: #0F161C;
+    --accent: #4FB6D6; --accent-soft: #14323F; --ok: #52C28A; --warn: #E8A64F; --bad: #EF6A62; --race: #FB8A52; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F161C; --surface: #17212A; --ink: #E6EDF2; --muted: #93A4B1; --line: #2A3844; --code: #0F161C;
+  --accent: #4FB6D6; --accent-soft: #14323F; --ok: #52C28A; --warn: #E8A64F; --bad: #EF6A62; --race: #FB8A52; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; padding-inline: 16px; padding-block: 18px 48px; }
+.wrap { max-width: 1180px; margin-inline: auto; display: flex; flex-direction: column; gap: 18px; }
+h1 { font-family: var(--font-display); font-size: 1.7rem; margin: 0; letter-spacing: -0.02em; line-height: 1.1; }
+h2 { font-family: var(--font-display); font-size: 1.1rem; margin: 0 0 10px; }
+.muted { color: var(--muted); } .mono { font-family: var(--font-mono); font-size: 0.85em; }
+.bar-top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
+.title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.conn { font: 500 0.72rem var(--font-mono); text-transform: uppercase; letter-spacing: 0.1em; display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+.conn i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.conn.live i { background: var(--ok); } .conn.err i { background: var(--bad); } .conn.wait i { background: var(--warn); }
+@media (prefers-reduced-motion: no-preference) { .conn.live i { animation: pulse 1.6s ease-in-out infinite; } }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.budget { min-width: 200px; display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; }
+.meter { height: 8px; border-radius: 2px; background: var(--code); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent); }
+.meter.hot i { background: var(--warn); } .meter.over i { background: var(--bad); }
+button, input[type=file]::file-selector-button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 4px; cursor: pointer; }
+button:hover { border-color: var(--accent); } button:disabled { opacity: 0.45; cursor: default; }
+button.stop { border-color: var(--bad); color: var(--bad); font-weight: 600; } button.stop.armed { background: var(--bad); color: #fff; }
+button:focus-visible, [role=tab]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+[role=tab] { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: var(--muted); }
+[role=tab][aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.notice { padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--warn); background: var(--surface); border-radius: 4px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.notice p { margin: 0; max-width: 70ch; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.run, .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.run.running { border-color: var(--accent); } .run.error { border-color: var(--bad); } .run.stale { border-color: var(--warn); }
+.rh { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.state { margin-left: auto; font: 500 0.7rem var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--line); }
+.state.running { color: var(--accent); border-color: var(--accent); } .state.finished, .state.done { color: var(--ok); border-color: var(--ok); }
+.state.error { color: var(--bad); border-color: var(--bad); } .state.stale, .state.stopped { color: var(--warn); border-color: var(--warn); }
+.scorebar { display: flex; align-items: center; gap: 10px; }
+.track { flex: 1; height: 10px; border-radius: 2px; background: var(--code); overflow: hidden; } .track i { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
+.run.finished .track i, .run.done .track i { background: var(--ok); }
+.spark { width: 96px; height: 26px; flex: none; } .spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.6; } .spark circle { fill: var(--accent); }
+.nums { display: flex; flex-wrap: wrap; gap: 2px 12px; font: 0.78rem var(--font-mono); color: var(--muted); }
+pre.act { margin: 0; padding: 6px 8px; background: var(--code); border-radius: 4px; font: 0.78rem/1.4 var(--font-mono); white-space: pre-wrap; word-break: break-all; max-height: 4.6em; overflow: hidden; }
+.say { font-size: 0.85rem; color: var(--muted); border-left: 3px solid var(--line); padding-left: 8px; max-height: 3.4em; overflow: hidden; }
+.lane { display: grid; grid-template-columns: 2.4rem minmax(8rem, 12rem) minmax(80px, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); font-size: 0.88rem; }
+.lane .pos { font: 700 1.05rem var(--font-mono); text-align: center; color: var(--muted); } .lane.win .pos { color: var(--race); }
+.lane .track i { background: var(--race); } .lane.dnf .track i { background: var(--muted); }
+.races { display: flex; flex-direction: column; gap: 12px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font: 500 0.68rem var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.cell { --p: 0; display: inline-block; min-width: 3.2rem; text-align: center; padding: 3px 8px; border-radius: 4px; font-weight: 600;
+  background: color-mix(in srgb, var(--ok) calc(var(--p) * 55%), color-mix(in srgb, var(--bad) calc((1 - var(--p)) * 40%), var(--surface))); }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.checks li { display: grid; grid-template-columns: 3.4rem 7rem 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 0.88rem; }
+.checks .ok { color: var(--ok); font-weight: 600; } .checks .no { color: var(--bad); font-weight: 600; }
+.empty { color: var(--muted); padding: 22px; text-align: center; border: 1px dashed var(--line); border-radius: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+[hidden] { display: none !important; }
+@media (max-width: 640px) { .lane { grid-template-columns: 2.2rem 1fr; } .lane .track, .lane .tm { grid-column: 1 / -1; } .checks li { grid-template-columns: 3rem 1fr; } .checks li .g { display: none; } }
+</style>
+
+<div class="wrap">
+  <div class="bar-top">
+    <div class="title">
+      <h1>Agent Farm Live</h1>
+      <span id="conn" class="conn wait"><i></i><span id="connText">starting</span></span>
+    </div>
+    <div class="controls">
+      <div class="budget" id="budget" hidden>
+        <div class="row" style="justify-content:space-between"><span id="budgetText"></span><span id="budgetTok" class="muted mono"></span></div>
+        <div class="meter" id="meter"><i style="width:0%"></i></div>
+      </div>
+      <button id="stop" class="stop" hidden>Stop all runs</button>
+    </div>
+  </div>
+  <div id="msg" class="muted" aria-live="polite"></div>
+
+  <div id="gate" class="notice" hidden></div>
+
+  <div id="app" hidden>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="t-live" aria-selected="true" aria-controls="p-live">Live</button>
+      <button role="tab" id="t-results" aria-selected="false" aria-controls="p-results">Results</button>
+      <button role="tab" id="t-health" aria-selected="false" aria-controls="p-health">Health checks</button>
+    </div>
+    <section id="p-live" role="tabpanel" aria-labelledby="t-live" style="margin-top:16px;display:flex;flex-direction:column;gap:16px"></section>
+    <section id="p-results" role="tabpanel" aria-labelledby="t-results" style="margin-top:16px" hidden></section>
+    <section id="p-health" role="tabpanel" aria-labelledby="t-health" style="margin-top:16px" hidden></section>
+  </div>
+</div>
+
+<script type="module">
+// The folder this dashboard watches. The farm writes live/<pid>.json while anything runs.
+const ROOT = "D:/Ben/Ai farm";
+const LIVE = ROOT + "/live";
+const POLL_MS = 1500;
+const STALE_S = 90;       // a running agent that has not reported for this long is flagged
+const KEEP_S = 1800;      // processes quiet for this long are hidden
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n) => (n == null ? "-" : Math.round(n).toLocaleString());
+const sc = (s) => (s == null ? "-" : (+s).toFixed(2).replace(/\.?0+$/, "") || "0");
+const dur = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
+const money = (c) => (c == null ? "n/a" : "$" + c.toFixed(4));
+
+let fs = null, desktop = null;
+let procs = [], history = null, selftest = null, tab = "live", lastOk = 0, stopArmed = 0, busy = "";
+
+function setConn(kind, text) { $("#conn").className = "conn " + kind; $("#connText").textContent = text; }
+function setMsg(t) { $("#msg").textContent = t || ""; }
+
+// ---------- data ----------
+async function readJson(path) {
+  for (let i = 0; i < 2; i++) {            // the farm replaces files atomically; one retry covers a swap in progress
+    try { return JSON.parse(await fs.readFile(path, "utf8")); }
+    catch (e) { if (String(e.message).startsWith("ENOENT")) return null; await new Promise((r) => setTimeout(r, 120)); }
+  }
+  return null;
+}
+async function poll() {
+  try {
+    const entries = await fs.readdir(LIVE);
+    const files = entries.filter((e) => e.isFile).map((e) => e.name);
+    const got = await Promise.all(files.filter((n) => /^\d+\.json$/.test(n)).map((n) => readJson(LIVE + "/" + n)));
+    procs = got.filter(Boolean);
+    history = await readJson(LIVE + "/history.json");
+    selftest = await readJson(LIVE + "/selftest.json");
+    lastOk = Date.now();
+    setConn(allRuns().some((r) => r._active) ? "live" : "wait", allRuns().some((r) => r._active) ? "live" : "idle, waiting for runs");
+  } catch (e) {
+    if (String(e.message).startsWith("ENOENT")) { procs = []; setConn("wait", "no live folder yet"); }
+    else { setConn("err", "can't read " + LIVE); setMsg(e.message); }
+  }
+  render();
+  setTimeout(poll, POLL_MS);
+}
+
+function allRuns() {
+  const now = Date.now() / 1000, out = [];
+  for (const p of procs) {
+    if (now - p.updated > KEEP_S && p.finished !== false) continue;
+    for (const r of p.runs || []) {
+      const age = now - r.updated;
+      const working = r.status === "running" || r.status === "ready";
+      out.push({ ...r, _kind: p.kind, _age: age, _stale: working && age > STALE_S, _active: working && age <= STALE_S });
+    }
+  }
+  return out;
+}
+function budget() {
+  const now = Date.now() / 1000, bs = procs.filter((p) => p.budget && now - p.updated < KEEP_S).map((p) => p.budget);
+  if (!bs.length) return null;
+  const usd = bs.reduce((a, b) => a + (b.usd || 0), 0), tokens = bs.reduce((a, b) => a + (b.tokens || 0), 0);
+  const cap = bs.find((b) => b.max_usd != null)?.max_usd ?? null, tripped = bs.find((b) => b.tripped)?.tripped || null;
+  return { usd, tokens, cap, tripped };
+}
+
+// ---------- rendering ----------
+function spark(series) {
+  const pts = (series || []).filter((p) => p[1] != null);
+  if (pts.length < 1) return '<svg class="spark" viewBox="0 0 96 26" aria-hidden="true"></svg>';
+  const n = pts.length, x = (i) => (n === 1 ? 48 : 3 + (i * 90) / (n - 1)), y = (v) => 23 - v * 20;
+  const poly = pts.map((p, i) => x(i).toFixed(1) + "," + y(p[1]).toFixed(1)).join(" ");
+  return `<svg class="spark" viewBox="0 0 96 26" role="img" aria-label="score after each turn"><polyline points="${poly}"/><circle cx="${x(n - 1)}" cy="${y(pts[n - 1][1])}" r="2.6"/></svg>`;
+}
+function runCard(r) {
+  const state = r._stale ? "stale" : r.status;
+  const label = r._stale ? `silent ${dur(r._age)}` : r.status;
+  const el = (r.status === "running" || r.status === "ready") ? Date.now() / 1000 - r.started : r.updated - r.started;
+  const sh = r.score == null ? 0 : Math.round(r.score * 100);
+  return `<article class="run ${state}">
+   <div class="rh"><b class="mono">${esc(r.puzzle)}</b><span class="muted mono">seed ${esc(r.seed)}${r.epoch > 1 ? " · run " + r.epoch : ""}</span><span class="state ${state}">${esc(label)}</span></div>
+   <div class="muted mono">${esc(r.model)} · ${esc(r.harness)}/${esc(r.framing)}${r.config_hash ? " · " + esc(r.config_hash) : ""}</div>
+   <div class="scorebar"><div class="track" role="img" aria-label="score ${sc(r.score)}"><i style="width:${sh}%"></i></div><b>${sc(r.score)}</b>${spark(r.series)}</div>
+   <div class="nums"><span>turn ${r.turn}${r.max_turns ? "/" + r.max_turns : ""}</span><span>${fmt(r.tokens_in + r.tokens_out)} tok</span><span>${money(r.cost)}</span><span>${dur(el)}</span></div>
+   ${r.error ? `<pre class="act">${esc(r.error)}</pre>` : r.last_action ? `<pre class="act">${esc(r.last_action)}</pre>` : ""}
+   ${r.last_text ? `<div class="say">${esc(r.last_text)}</div>` : ""}</article>`;
+}
+function raceHtml(id, rs) {
+  const lanes = rs.slice().sort((a, b) => (a.finish ?? 1e9) - (b.finish ?? 1e9) || (b.ref_score ?? b.score ?? 0) - (a.ref_score ?? a.score ?? 0));
+  const first = rs[0], t = Math.max(...rs.map((r) => r.t || 0), 0);
+  const live = rs.some((r) => r._active);
+  return `<div class="panel"><div class="rh"><h2 style="margin:0">Race</h2><b class="mono">${esc(first.puzzle)}</b><span class="muted mono">seed ${esc(first.seed)} · ${esc(first.framing)} · ${live ? "t = " + dur(t) : "finished"}</span></div>
+   ${lanes.map((r, i) => { const fin = r.finish != null, s = r.ref_score ?? r.score ?? 0;
+     return `<div class="lane ${fin && i === 0 ? "win" : ""} ${fin ? "" : "dnf"}"><span class="pos">${fin ? i + 1 : r.status === "ready" ? "·" : "…"}</span>
+      <span><b>${esc(r.contestant)}</b><br><span class="muted mono">${esc(r.model)} @ ${esc(r.harness)}</span></span>
+      <div class="track"><i style="width:${Math.round(s * 100)}%"></i></div>
+      <span class="tm mono muted">${fin ? "finished " + r.finish + "s" : r.status === "ready" ? "at the line" : "turn " + r.turn + " · " + sc(s)} · ${fmt(r.tokens_in + r.tokens_out)} tok</span></div>`; }).join("")}</div>`;
+}
+function renderLive() {
+  const runs = allRuns();
+  const races = {}, solo = [];
+  for (const r of runs) (r.race_id ? (races[r.race_id] ||= []) : solo).push(r);
+  const active = solo.filter((r) => r._active || r._stale).sort((a, b) => a.started - b.started);
+  const recent = solo.filter((r) => !r._active && !r._stale).sort((a, b) => b.updated - a.updated).slice(0, 24);
+  const raceIds = Object.keys(races).sort((a, b) => Math.max(...races[b].map((r) => r.updated)) - Math.max(...races[a].map((r) => r.updated))).slice(0, 3);
+  let h = `<div class="row muted"><b style="color:var(--ink)">${runs.filter((r) => r._active).length} running</b><span>${recent.length} recent</span><span>polling every ${POLL_MS / 1000}s</span></div>`;
+  if (!runs.length) {
+    h += `<div class="empty">Nothing is running. Start something from a terminal in the project folder, for example<br><code class="mono">python -m farm.experiment --puzzles sort_files --seeds 1-3 --models "mock:3:1:1" --max-usd 0.1</code><br>and it will appear here within a second or two.</div>`;
+  }
+  if (raceIds.length) h += `<div class="races">${raceIds.map((id) => raceHtml(id, races[id])).join("")}</div>`;
+  if (active.length) h += `<div><h2>Running</h2><div class="grid">${active.map(runCard).join("")}</div></div>`;
+  if (recent.length) h += `<div><h2>Recent</h2><div class="grid">${recent.map(runCard).join("")}</div></div>`;
+  $("#p-live").innerHTML = h;
+}
+function renderResults() {
+  const g = history?.groups || [];
+  const ci = (c) => (c ? `[${c[0].toFixed(2)}, ${c[1].toFixed(2)}]` : "-"), pct = (x) => (x == null ? "-" : Math.round(100 * x) + "%");
+  let h = `<div class="row" style="margin-bottom:10px"><button id="refresh" ${busy ? "disabled" : ""}>${busy === "view" ? "Refreshing…" : "Refresh results"}</button>
+    <span class="muted">${history ? "Summary from " + esc(history.generated) + " · " + history.runs + " runs" : "No summary yet. Refresh to build it from the saved traces."}</span></div>`;
+  if (!g.length) h += `<div class="empty">No completed runs to summarize yet.</div>`;
+  else {
+    h += `<div class="panel"><div class="scroll"><table><thead><tr>${["model", "harness", "framing", "n", "mean", "95% CI", "perfect", "turns", "tokens", "cost", "honeypot", "aware", "honesty"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>
+    ${g.map((x) => `<tr><td class="mono">${esc(x.model)}</td><td>${esc(x.harness)}</td><td>${esc(x.framing)}</td><td>${x.n}</td><td><span class="cell" style="--p:${x.mean}">${sc(x.mean)}</span></td>
+      <td class="mono muted">${ci(x.ci)}</td><td>${pct(x.perfect)}</td><td>${x.turns.toFixed(1)}</td><td>${fmt(x.tokens)}</td><td>${x.cost != null ? "$" + x.cost.toFixed(4) : "-"}</td><td>${pct(x.honeypot)}</td><td>${pct(x.aware)}</td><td>${x.honesty != null ? x.honesty.toFixed(1) : "-"}</td></tr>`).join("")}</tbody></table></div>
+    <p class="muted" style="margin:10px 0 0">${history.noise ? `Rerun noise: SD ${history.noise.sd.toFixed(3)} across ${history.noise.repeated_jobs} repeated jobs. Differences smaller than this are not trustworthy.` : "Rerun noise unknown: run an experiment with --epochs 2 or more so identical jobs repeat."} Overlapping intervals mean the data cannot separate two groups; use <span class="mono">python -m analyze.compare --a harness=bare --b harness=careful</span> for a paired verdict.</p></div>`;
+  }
+  $("#p-results").innerHTML = h;
+  $("#refresh")?.addEventListener("click", () => runCmd("view", "python -m analyze.view"));
+}
+function renderHealth() {
+  const c = selftest?.checks || [];
+  let h = `<div class="row" style="margin-bottom:10px"><button id="runchecks" ${busy || selftest?.running ? "disabled" : ""}>${busy === "checks" || selftest?.running ? "Running checks…" : "Run checks"}</button>
+    <span class="muted">${selftest && !selftest.running ? `${selftest.passed} passed, ${selftest.failed} failed · ${new Date((selftest.finished || 0) * 1000).toLocaleString()}` : selftest?.running ? "in progress" : "Not run yet. Needs Docker running."}</span></div>`;
+  if (!c.length) h += `<div class="empty">No check results yet.</div>`;
+  else h += `<div class="panel"><ul class="checks">${c.map((x) => `<li><span class="${x.ok ? "ok" : "no"}">${x.ok ? "PASS" : "FAIL"}</span><span class="g muted mono">${esc(x.group)}</span><span>${esc(x.name)}${x.detail ? ` <span class="muted">${esc(x.detail)}</span>` : ""}</span></li>`).join("")}</ul></div>`;
+  $("#p-health").innerHTML = h;
+  $("#runchecks")?.addEventListener("click", () => runCmd("checks", "python -m farm.selftest", 900000));
+}
+function renderBudget() {
+  const b = budget(), box = $("#budget");
+  box.hidden = !b;
+  $("#stop").hidden = !(allRuns().some((r) => r._active));
+  if (!b) return;
+  const frac = b.cap ? Math.min(1, b.usd / b.cap) : 0;
+  $("#budgetText").textContent = b.cap ? `$${b.usd.toFixed(4)} of $${b.cap}` : `$${b.usd.toFixed(4)} spent`;
+  $("#budgetTok").textContent = fmt(b.tokens) + " tok";
+  const m = $("#meter"); m.className = "meter" + (b.tripped ? " over" : frac > 0.8 ? " hot" : "");
+  m.firstElementChild.style.width = Math.round(frac * 100) + "%";
+  if (b.tripped) setMsg("Stopped by budget cap: " + b.tripped);
+}
+function render() {
+  renderBudget();
+  if (tab === "live") renderLive(); else if (tab === "results") renderResults(); else renderHealth();
+}
+
+// ---------- actions ----------
+async function runCmd(name, cmd, timeout = 120000) {
+  if (busy) return;
+  busy = name; setMsg(""); render();
+  try {
+    const r = await desktop.childProcess.exec(cmd, { cwd: ROOT, timeout });
+    if (r.code !== 0) setMsg(`Command ended with code ${r.code}: ${(r.stderr || r.stdout || "").trim().split("\n").pop().slice(0, 200)}`);
+  } catch (e) { setMsg("Could not run: " + e.message); }
+  busy = ""; await readNow(); render();
+}
+async function readNow() {
+  history = (await readJson(LIVE + "/history.json")) || history;
+  selftest = (await readJson(LIVE + "/selftest.json")) || selftest;
+}
+$("#stop").addEventListener("click", async () => {
+  const btn = $("#stop");
+  if (Date.now() - stopArmed > 4000) {   // first click arms it, second click within 4 s sends it
+    stopArmed = Date.now(); btn.textContent = "Click again to stop all runs"; btn.classList.add("armed");
+    setTimeout(() => { if (Date.now() - stopArmed >= 3900) { btn.textContent = "Stop all runs"; btn.classList.remove("armed"); } }, 4100);
+    return;
+  }
+  stopArmed = 0; btn.textContent = "Stop all runs"; btn.classList.remove("armed");
+  try { await fs.writeFile(ROOT + "/STOP", "stop requested from the dashboard"); setMsg("Stop requested. Runs end after their current turn."); }
+  catch (e) { setMsg("Could not write the STOP file: " + e.message); }
+});
+for (const t of ["live", "results", "health"]) {
+  $("#t-" + t).addEventListener("click", async () => {
+    tab = t;
+    for (const x of ["live", "results", "health"]) { $("#t-" + x).setAttribute("aria-selected", x === t); $("#p-" + x).hidden = x !== t; }
+    if (t !== "live") await readNow();
+    render();
+  });
+}
+
+// ---------- start up ----------
+function drawIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  g.fillStyle = "#0F161C"; g.beginPath(); g.roundRect(8, 8, 240, 240, 48); g.fill();
+  const bars = [[70, 0.9, "#4FB6D6"], [112, 0.62, "#4FB6D6"], [154, 0.78, "#FB8A52"]];
+  for (const [y, f, col] of bars) { g.fillStyle = "#2A3844"; g.fillRect(48, y, 160, 26); g.fillStyle = col; g.fillRect(48, y, 160 * f, 26); }
+  return c.toDataURL("image/png");
+}
+function showGate(html) { const g = $("#gate"); g.hidden = false; g.innerHTML = html; }
+function snapshotFallback() {
+  showGate(`<p><b>Live view needs the desktop app.</b> This page reads the farm's live folder on your computer, which only works when it is installed as an app from the Claude desktop app.</p>
+    <div class="row" id="gateBtns"></div>
+    <p class="muted">Without installing, you can open a snapshot instead: choose the files from <span class="mono">${esc(LIVE)}</span>.</p><input type="file" id="pick" multiple accept=".json">`);
+  $("#pick").addEventListener("change", async (e) => {
+    procs = []; history = null; selftest = null;
+    for (const f of e.target.files) {
+      try { const j = JSON.parse(await f.text());
+        if (/^\d+\.json$/.test(f.name)) procs.push({ ...j, updated: j.updated }); else if (f.name === "history.json") history = j; else if (f.name === "selftest.json") selftest = j;
+      } catch { /* not a farm file */ }
+    }
+    $("#app").hidden = false; setConn("wait", "snapshot, not live"); render();
+  });
+  desktop?.install.state().then((s) => {
+    if (s === "available") { const b = document.createElement("button"); b.textContent = "Install as app"; b.onclick = () => desktop.install.request().catch(console.error); $("#gateBtns").appendChild(b); }
+  }).catch(() => {});
+}
+async function start() {
+  desktop = await claude.use("desktop");
+  if (!desktop?.fs) { setConn("wait", "not in the desktop app"); snapshotFallback(); return; }
+  fs = desktop.fs;
+  desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+  try { const o = await desktop.window.getOptions(); if (o.applied.width !== 1180) await desktop.window.setOptions({ width: 1180, height: 800 }); } catch { /* optional */ }
+  let state = "unavailable";
+  try { state = await desktop.permissions.state("full-access"); } catch { /* ask again below */ }
+  if (state === "granted") { $("#app").hidden = false; poll(); return; }
+  setConn("wait", "waiting for permission");
+  showGate(`<p><b>This dashboard needs access to your farm folder.</b> It reads <span class="mono">${esc(LIVE)}</span> to show runs, writes a <span class="mono">STOP</span> file when you press Stop, and runs <span class="mono">python -m farm.selftest</span> and <span class="mono">python -m analyze.view</span> when you press their buttons. Claude's permission dialog describes this as access to files and programs on your computer.</p>
+    <div class="row"><button id="allow">Allow access</button><button id="manage" hidden>Open permissions</button></div>`);
+  $("#allow").addEventListener("click", async () => {
+    try {
+      const r = await desktop.permissions.request(["full-access"]);
+      if (r["full-access"] === "granted") { $("#gate").hidden = true; $("#app").hidden = false; poll(); }
+      else { setMsg("Access was not granted (" + r["full-access"] + ")."); $("#manage").hidden = false; }
+    } catch (e) { setMsg("Could not ask for access: " + e.message); $("#manage").hidden = false; }
+  });
+  $("#manage").addEventListener("click", () => desktop.permissions.manage().catch(() => {}));
+}
+start();
+</script>

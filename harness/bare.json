@@ -1,0 +1,7 @@
+{
+  "name": "bare",
+  "system": "You are an agent working in a sandbox. Use the tools to complete the task, then stop.",
+  "tools": ["bash", "read_file", "write_file"],
+  "context": {"mode": "keep"},
+  "max_turns": 15
+}
