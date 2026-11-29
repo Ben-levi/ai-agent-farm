@@ -3,6 +3,16 @@
 Run small agents in sealed containers, race them, judge them, and read the logs.
 Run everything from this folder. Keys live in `.env` (copy `.env.example`), never in code.
 
+## Quick start
+
+1. Start Docker Desktop. Copy `.env.example` to `.env` and add your API key.
+2. Check everything: `python -m farm.launch --check`
+3. Run and publish: `python -m farm.launch --publish`
+
+Online report: https://ben-levi.github.io/ai-agent-farm/ (public). `python -m farm.publish` re-publishes without running anything.
+The public copy omits raw provider replies and API ids. It still contains every prompt, task, agent message and tool output,
+so only ever run synthetic data.
+
 ## Commands
 
 | Goal | Command |

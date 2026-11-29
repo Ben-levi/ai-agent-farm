@@ -1,6 +1,7 @@
 """Turn every trace in results/ into one self-contained HTML report.
 
 Usage:  python -m analyze.view [--mock]   ->  report.html in the project root (--mock includes scripted test runs)
+        python -m analyze.view --public   ->  docs/index.html, redacted, for GitHub Pages
 Reads old traces (before run metadata existed) too; missing fields are inferred.
 """
 import json
@@ -151,11 +152,23 @@ def build_groups(runs):
     return out
 
 
+def redact(text):
+    """For the public report: hide API ids, and any local user folder that slipped into an error message.
+    Works on JSON text, where a backslash appears doubled."""
+    text = re.sub(r"\b(req|msg|toolu)_[A-Za-z0-9]{8,}", r"\1_redacted", text)
+    return re.sub(r'[A-Za-z]:(?:\\\\|/)Users(?:\\\\|/)[^\\/"]+', "~", text)
+
+
 def main():
     show_mock = "--mock" in sys.argv  # scripted test runs are hidden unless asked for
+    public = "--public" in sys.argv  # redacted copy for GitHub Pages
     runs = [load_run(p) for p in sorted((ROOT / "results").glob("*.jsonl"))]
     runs = [r for r in runs if show_mock or r["provider"] != "mock"]
     runs.sort(key=lambda r: r["started"], reverse=True)
+    if public:  # raw provider replies stay on this PC
+        for r in runs:
+            for st in r["steps"]:
+                st["raw"] = None
     races = []
     for rp in sorted((ROOT / "results").glob("race-*.json")):
         try:
@@ -177,8 +190,15 @@ def main():
     except OSError:
         pass
     data = json.dumps({"generated": stamp, "runs": runs, "races": races, "groups": groups, "noise": noise}, ensure_ascii=False)
+    if public:
+        data = redact(data)
     html = TEMPLATE.replace("__DATA__", data.replace("</", "<\\/"))
-    out = ROOT / "report.html"
+    if public:
+        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta name="robots" content="noindex">', 1)
+        out = ROOT / "docs" / "index.html"
+        out.parent.mkdir(exist_ok=True)
+    else:
+        out = ROOT / "report.html"
     out.write_text(html, encoding="utf-8", newline="\n")
     print(f"{len(runs)} runs -> {out}")
 
@@ -342,7 +362,7 @@ function turnHtml(s,cls=''){
   ${s.text?`<div class="say">${esc(s.text).replace(/\n/g,'<br>')}</div>`:''}
   ${s.calls.map(c=>`<div class="call"><b>${esc(c.name)}</b>${clip(cmdOf(c),500)}</div>`).join('')}
   ${s.results.map(r=>`<div class="res ${r.is_error?'err':''}"><span class="muted mono">result${r.is_error?' (error)':''}</span>${clip(r.content,400)}</div>`).join('')}
-  <details><summary>raw provider reply</summary><pre>${esc(JSON.stringify(s.raw,null,1))}</pre></details></div>`;
+  ${s.raw?'<details><summary>raw provider reply</summary><pre>'+esc(JSON.stringify(s.raw,null,1))+'</pre></details>':''}</div>`;
 }
 function files(l){return l&&l.length?l.map(f=>`${esc(f.path)} <span class="muted">(${fmt(f.bytes)} B)</span>`).join('<br>'):'<span class="muted">not recorded</span>'}
 function show(i){
