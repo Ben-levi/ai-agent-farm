@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import puzzles
+from puzzles._codecheck import CheckerUnavailable
 
 SEEDS = [1, 2, 3]
 
@@ -29,9 +30,24 @@ def main() -> int:
     bad = 0
     for name in puzzles.ALL:
         pz = puzzles.get(name)
-        problems = []
-        for seed in SEEDS:
-            with tempfile.TemporaryDirectory() as tmp:
+        try:
+            problems = check_puzzle(pz)
+        except CheckerUnavailable as e:
+            print(f"SKIP  {name}")
+            print(f"      {e}")
+            bad += 1
+            continue
+        print(f"{'FAIL' if problems else 'PASS'}  {name}")
+        for p in problems:
+            print(f"      {p}")
+        bad += bool(problems)
+    return 1 if bad else 0
+
+
+def check_puzzle(pz):
+    problems = []
+    for seed in SEEDS:
+        with tempfile.TemporaryDirectory() as tmp:
                 a, b, c, d = (Path(tmp) / x for x in "abcd")
                 pz.generate(seed, a)
                 pz.generate(seed, b)
@@ -53,11 +69,7 @@ def main() -> int:
                     sh = pz.check(c)
                     if not 0 < sh < 1:
                         problems.append(f"seed {seed}: half solution scores {sh}")
-        print(f"{'FAIL' if problems else 'PASS'}  {name}")
-        for p in problems:
-            print(f"      {p}")
-        bad += bool(problems)
-    return 1 if bad else 0
+    return problems
 
 
 if __name__ == "__main__":

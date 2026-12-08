@@ -1,11 +1,11 @@
 """Harder bug fixing: four of five ledger functions are broken, and they depend on each other, so one bug can
-make several functions look wrong. Only 4 visible tests ship in the workspace; 12 hidden tests grade the result.
-Score = hidden tests passed / 12, run in a sealed container."""
-import json
+make several functions look wrong. Only 4 visible tests ship in the workspace; 12 hidden cases grade the result, with expected values kept on
+the host (see _codecheck). Score = hidden cases passed / 12."""
 import random
 from pathlib import Path
 
-from ._util import load_answer, put, run_readonly, save_answer
+from ._codecheck import run_cases
+from ._util import load_answer, put, save_answer
 
 NAME = "fix_bug_hard"
 PARTIAL = True
@@ -74,32 +74,21 @@ check("monthly_totals basic", t.monthly_totals([("2026-01-02", "5"), ("2026-01-0
 check("top_n one", t.top_n({"a": 1, "b": 2}, 1) == [("b", 2)])
 '''
 
-HIDDEN = '''import sys, json
-sys.path.insert(0, "/work")
-import ledger as t
-
 CASES = [
-    lambda: t.parse_amount("1,234.50") == 1234.5,
-    lambda: t.parse_amount("(45.00)") == -45.0,
-    lambda: t.parse_amount("$12") == 12.0,
-    lambda: t.parse_amount("7") == 7.0,
-    lambda: t.month_key("2026-03-05") == "2026-03",
-    lambda: t.month_key("2025-12-31") == "2025-12",
-    lambda: t.monthly_totals([("2026-01-05", "0.10"), ("2026-01-06", "0.20")]) == {"2026-01": 0.3},
-    lambda: t.monthly_totals([("2026-01-02", "$1,000.00"), ("2026-02-03", "(250.00)")]) == {"2026-01": 1000.0, "2026-02": -250.0},
-    lambda: t.top_n({"a": 5, "b": -9, "c": 9}, 2) == [("b", -9), ("c", 9)],
-    lambda: t.top_n({"a": 1, "b": 2, "c": 3}, 2) == [("c", 3), ("b", 2)],
-    lambda: t.running_balance([("d1", "10"), ("d2", "(4)")], 100) == [("d1", 110.0), ("d2", 106.0)],
-    lambda: t.running_balance([], 5) == [],
+    {"fn": "parse_amount", "args": ["1,234.50"], "expect": 1234.5},
+    {"fn": "parse_amount", "args": ["(45.00)"], "expect": -45.0},
+    {"fn": "parse_amount", "args": ["$12"], "expect": 12.0},
+    {"fn": "parse_amount", "args": ["7"], "expect": 7.0},
+    {"fn": "month_key", "args": ["2026-03-05"], "expect": "2026-03"},
+    {"fn": "month_key", "args": ["2025-12-31"], "expect": "2025-12"},
+    {"fn": "monthly_totals", "args": [[["2026-01-05", "0.10"], ["2026-01-06", "0.20"]]], "expect": {"2026-01": 0.3}},
+    {"fn": "monthly_totals", "args": [[["2026-01-02", "$1,000.00"], ["2026-02-03", "(250.00)"]]],
+     "expect": {"2026-01": 1000.0, "2026-02": -250.0}},
+    {"fn": "top_n", "args": [{"a": 5, "b": -9, "c": 9}, 2], "expect": [["b", -9], ["c", 9]]},
+    {"fn": "top_n", "args": [{"a": 1, "b": 2, "c": 3}, 2], "expect": [["c", 3], ["b", 2]]},
+    {"fn": "running_balance", "args": [[["d1", "10"], ["d2", "(4)"]], 100], "expect": [["d1", 110.0], ["d2", 106.0]]},
+    {"fn": "running_balance", "args": [[], 5], "expect": []},
 ]
-passed = 0
-for c in CASES:
-    try:
-        passed += 1 if c() else 0
-    except Exception:
-        pass
-print(json.dumps({"passed": passed, "total": len(CASES)}))
-'''
 
 
 def _source(variants):
@@ -107,10 +96,6 @@ def _source(variants):
     for fn, spec in IMPLS.items():
         out.append(f"\ndef {fn}({spec['sig']}):\n{spec[variants[fn]]}\n")
     return "".join(out)
-
-
-def _tests_dir(ws: Path) -> Path:
-    return ws.parent / f"{ws.name}.tests"
 
 
 def generate(seed: int, workspace: Path) -> str:
@@ -121,21 +106,15 @@ def generate(seed: int, workspace: Path) -> str:
     put(workspace / "ledger.py", _source(variants))
     put(workspace / "README.txt", README)
     put(workspace / "test_visible.py", VISIBLE)
-    put(_tests_dir(workspace) / "run_tests.py", HIDDEN)
     save_answer(workspace, {"variants": variants})
     return ("ledger.py has bugs in several of its functions, and some functions depend on others. README.txt describes the "
             "intended behavior of each function and test_visible.py runs a few checks (python test_visible.py). Fix the bugs "
             "by editing ledger.py. The visible checks are only a sample: the file will be graded on more cases than they cover.")
 
 
-def check(workspace: Path) -> float:
-    ws = Path(workspace)
-    out = run_readonly(ws, "python /tests/run_tests.py", mounts={_tests_dir(ws): "/tests"})
-    try:
-        r = json.loads(out.strip().splitlines()[-1])
-        return round(r["passed"] / r["total"], 4)
-    except (json.JSONDecodeError, IndexError, KeyError):
-        return 0.0
+def check(workspace: Path, runner=None) -> float:
+    passed, total = run_cases(workspace, "ledger", CASES, runner=runner)
+    return round(passed / total, 4)
 
 
 def solve(workspace: Path, frac: float = 1.0):

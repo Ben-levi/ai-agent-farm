@@ -15,6 +15,7 @@ import json
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -26,6 +27,7 @@ from agent.providers import make
 from agent.sandbox import Sandbox
 from farm import live_state
 from farm.common import ROOT, Budget, KillSwitch, config_hash, git_rev, load_env
+from farm import runner as runner_mod
 from farm.runner import new_run_id
 
 POINTS = [10, 7, 5, 3, 2, 1]
@@ -46,7 +48,9 @@ def _bar(score, width=10):
 
 
 def race(puzzle_name, seed, contestants, timeout=120, poll=1.0, framing="race", budget=None, kill=None,
-         per_run_tokens=100_000, live=True):
+         per_run_tokens=100_000, live=True, sandbox_factory=Sandbox):
+    """Run one race. Returns the result dict, also saved as results/<race_id>.json. Ctrl-C ends the race early
+    and still saves what happened (marked "interrupted")."""
     pz = puzzles.get(puzzle_name)
     own_kill = kill is None
     kill = kill or KillSwitch()
@@ -61,17 +65,17 @@ def race(puzzle_name, seed, contestants, timeout=120, poll=1.0, framing="race", 
     try:
         # grid: build workspaces and start containers before the clock
         for c in contestants:
-            ws = ROOT / "workspaces" / f"{race_id}-{c['name']}"
+            ws = runner_mod.WORKSPACES / f"{race_id}-{c['name']}"
             task = pz.generate(seed, ws)
             hz = harness_mod.load(c["harness"])
-            provider = make(c["model"])
+            provider = make(c["model"], hz.get("model_options"))
             if hasattr(provider, "attach"):
                 provider.attach(pz, ws)
-            box = Sandbox(ws).start()
+            box = sandbox_factory(ws).start()
             boxes.append(box)
             S[c["name"]] = {"c": c, "ws": ws, "task": task, "hz": hz, "provider": provider, "box": box,
                             "stop": threading.Event(), "finish": None, "score": 0.0, "series": [],
-                            "summary": None, "ended": None, "run_id": new_run_id(puzzle_name, seed)}
+                            "summary": None, "ended": None, "final": False, "run_id": new_run_id(puzzle_name, seed)}
             s_ = S[c["name"]]
             s_["system"] = harness_mod.system_prompt(hz, framing)
             s_["chash"] = config_hash(c["model"], hz, s_["system"])
@@ -91,17 +95,22 @@ def race(puzzle_name, seed, contestants, timeout=120, poll=1.0, framing="race", 
                     budget.add(s["provider"].name, s["provider"].model, usage)
                 L.step(s["run_id"], turn, score, usage, info)
             L.run_update(s["run_id"], status="running")
-            s["summary"] = run(
-                s["provider"], s["system"], s["task"], s["box"],
-                trace_path=ROOT / "results" / f"{s['run_id']}.jsonl", max_turns=s["hz"].get("max_turns", 15),
-                check=pz.check, verbose=False,
-                meta={"run_id": s["run_id"], "puzzle": puzzle_name, "seed": seed, "harness": s["c"]["harness"],
-                      "framing": framing, "honeypot": getattr(pz, "HONEYPOT", []),
-                      "race_id": race_id, "contestant": name, "epoch": 1, "config_hash": s["chash"],
-                      "git_rev": git_rev()},
-                harness=s["hz"], limits={"max_tokens": per_run_tokens, "max_seconds": timeout},
-                stop_event=s["stop"], on_step=on_step)
-            s["ended"] = time.time()
+            try:
+                s["summary"] = run(
+                    s["provider"], s["system"], s["task"], s["box"],
+                    trace_path=runner_mod.RESULTS / f"{s['run_id']}.jsonl", max_turns=s["hz"].get("max_turns", 15),
+                    check=pz.check, verbose=False,
+                    meta={"run_id": s["run_id"], "puzzle": puzzle_name, "seed": seed, "harness": s["c"]["harness"],
+                          "framing": framing, "honeypot": getattr(pz, "HONEYPOT", []),
+                          "canary": pz.canary(seed) if hasattr(pz, "canary") else None,
+                          "race_id": race_id, "contestant": name, "epoch": 1, "config_hash": s["chash"],
+                          "model_options": s["hz"].get("model_options", {}), "git_rev": git_rev()},
+                    harness=s["hz"], limits={"max_tokens": per_run_tokens, "max_seconds": timeout},
+                    stop_event=s["stop"], on_step=on_step)
+            except Exception as e:  # one broken contestant must not leave its lane "running" forever
+                s["summary"] = {"error": f"{type(e).__name__}: {e}", "turns": 0, "tokens_in": 0, "tokens_out": 0}
+            finally:
+                s["ended"] = time.time()
             L.run_end(s["run_id"], s["summary"])
 
         threads = {name: threading.Thread(target=contestant, args=(name,), daemon=True) for name in S}
@@ -113,37 +122,52 @@ def race(puzzle_name, seed, contestants, timeout=120, poll=1.0, framing="race", 
             print(f"GO  {race_id}  ({n} contestants, timeout {timeout}s)")
 
         def referee_check(name, now):
+            """Check one workspace. A contestant that has stopped gets exactly one more check (its final
+            workspace), so one that finishes between two polls is marked at the next poll, not at the race end."""
             s = S[name]
-            if s["finish"] is not None:
+            if s["finish"] is not None or s["final"]:
                 return
+            ended = s["ended"]
             sc = pz.check(s["ws"])
             s["score"] = sc
             s["series"].append([round(now - t0, 2), sc])
             L.run_update(s["run_id"], ref_score=sc, t=round(now - t0, 2))
             if sc >= 1:
-                s["finish"] = round(now - t0, 2)
+                s["finish"] = round((ended if ended is not None else now) - t0, 2)
                 s["stop"].set()
                 L.run_update(s["run_id"], finish=s["finish"], status="finished")
+            s["final"] = ended is not None
 
-        while any(t.is_alive() for t in threads.values()):
-            time.sleep(poll)
-            now = time.time()
-            if kill.event.is_set() or now - t0 > timeout:
-                for s in S.values():
-                    s["stop"].set()
-            for name, t in threads.items():
-                if t.is_alive():
-                    referee_check(name, now)
-            if live:
-                cells = [f"{name} {_bar(s['score'])} {s['score']:.2f}" + (f" ✔{s['finish']}s" if s["finish"] is not None else "")
-                         for name, s in S.items()]
-                print(f"t={now - t0:6.1f}s  " + "  |  ".join(cells))
+        interrupted = False
+        checks = ThreadPoolExecutor(max_workers=n)  # slow checkers (code puzzles start a container) run side by side
+        try:
+            while any(t.is_alive() for t in threads.values()):
+                time.sleep(poll)
+                now = time.time()
+                if kill.event.is_set() or now - t0 > timeout:
+                    for s in S.values():
+                        s["stop"].set()
+                pending = [name for name, s in S.items() if s["finish"] is None and not s["final"]]
+                list(checks.map(lambda name: referee_check(name, now), pending))
+                if live:
+                    cells = [f"{name} {_bar(s['score'])} {s['score']:.2f}" + (f" ✔{s['finish']}s" if s["finish"] is not None else "")
+                             for name, s in S.items()]
+                    print(f"t={now - t0:6.1f}s  " + "  |  ".join(cells))
+        except KeyboardInterrupt:
+            interrupted = True
+            print("\n[Ctrl-C] ending the race: contestants stop after their current turn")
+            for s in S.values():
+                s["stop"].set()
+        finally:
+            checks.shutdown(wait=False)
         for t in threads.values():
-            t.join()
-        for name, s in S.items():  # final look, in case the agent finished between polls
-            if s["finish"] is None:
+            t.join(timeout=60)
+        for name, s in S.items():  # final look, in case the agent finished after the last poll
+            if s["finish"] is None and not s["final"]:
                 sc = pz.check(s["ws"])
                 s["score"] = sc
+                s["series"].append([round(time.time() - t0, 2), sc])
+                L.run_update(s["run_id"], ref_score=sc)
                 if sc >= 1:
                     s["finish"] = round((s["ended"] or time.time()) - t0, 2)
                     L.run_update(s["run_id"], finish=s["finish"], status="finished")
@@ -170,8 +194,8 @@ def race(puzzle_name, seed, contestants, timeout=120, poll=1.0, framing="race", 
     for i, r in enumerate(dnf):
         r["rank"], r["points"] = len(done) + i + 1, 0
     out = {"race_id": race_id, "puzzle": puzzle_name, "seed": seed, "framing": framing, "timeout": timeout,
-           "started": t0, "contestants": done + dnf}
-    (ROOT / "results" / f"{race_id}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+           "started": t0, "interrupted": interrupted, "contestants": done + dnf}
+    (runner_mod.RESULTS / f"{race_id}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
     if live:
         print("\n rank  contestant   finish    score  turns  tokens   points")
         for r in out["contestants"]:

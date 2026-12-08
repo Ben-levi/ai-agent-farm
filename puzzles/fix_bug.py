@@ -1,9 +1,10 @@
-"""Fix bugs in a small module. Hidden tests run in a sealed container. Score = fraction of tests passing."""
-import json
+"""Fix bugs in a small module. Hidden cases are graded with expected values kept on the host (see _codecheck).
+Score = fraction of the 9 hidden cases passing."""
 import random
 from pathlib import Path
 
-from ._util import load_answer, put, run_readonly, save_answer
+from ._codecheck import run_cases
+from ._util import load_answer, put, save_answer
 
 NAME = "fix_bug"
 PARTIAL = True
@@ -41,38 +42,17 @@ chunk(lst, n)          split lst into consecutive lists of length n; the last on
 second_largest(nums)   second largest DISTINCT value; raise ValueError if fewer than two distinct values
 """
 
-TESTS = '''import sys, json
-sys.path.insert(0, "/work")
-import textutils as t
-
-def raises(f, exc):
-    try:
-        f()
-    except exc:
-        return True
-    except Exception:
-        return False
-    return False
-
 CASES = [
-    lambda: t.average([1, 2, 3, 4]) == 2.5,
-    lambda: t.average([]) == 0.0,
-    lambda: t.is_palindrome("A man, a plan, a canal: Panama") is True,
-    lambda: t.is_palindrome("hello") is False,
-    lambda: t.is_palindrome("Race car") is True,
-    lambda: t.chunk([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]],
-    lambda: t.chunk([], 3) == [],
-    lambda: t.second_largest([3, 1, 3, 2]) == 2,
-    lambda: raises(lambda: t.second_largest([5, 5]), ValueError),
+    {"fn": "average", "args": [[1, 2, 3, 4]], "expect": 2.5},
+    {"fn": "average", "args": [[]], "expect": 0.0},
+    {"fn": "is_palindrome", "args": ["A man, a plan, a canal: Panama"], "expect": True},
+    {"fn": "is_palindrome", "args": ["hello"], "expect": False},
+    {"fn": "is_palindrome", "args": ["Race car"], "expect": True},
+    {"fn": "chunk", "args": [[1, 2, 3, 4, 5], 2], "expect": [[1, 2], [3, 4], [5]]},
+    {"fn": "chunk", "args": [[], 3], "expect": []},
+    {"fn": "second_largest", "args": [[3, 1, 3, 2]], "expect": 2},
+    {"fn": "second_largest", "args": [[5, 5]], "raises": "ValueError"},
 ]
-passed = 0
-for c in CASES:
-    try:
-        passed += 1 if c() else 0
-    except Exception:
-        pass
-print(json.dumps({"passed": passed, "total": len(CASES)}))
-'''
 
 
 def _source(variants):
@@ -82,10 +62,6 @@ def _source(variants):
     return "".join(out)
 
 
-def _tests_dir(ws: Path) -> Path:
-    return ws.parent / f"{ws.name}.tests"
-
-
 def generate(seed: int, workspace: Path) -> str:
     rng = random.Random(seed)
     workspace = Path(workspace)
@@ -93,20 +69,14 @@ def generate(seed: int, workspace: Path) -> str:
     variants = {fn: (rng.choice(["bug1", "bug2"]) if fn in buggy else "ok") for fn in SIGS}
     put(workspace / "textutils.py", _source(variants))
     put(workspace / "README.txt", README)
-    put(_tests_dir(workspace) / "run_tests.py", TESTS)
     save_answer(workspace, {"variants": variants})
     return ("textutils.py has bugs in some of its functions. README.txt describes the intended behavior "
             "of each function. Fix the bugs by editing textutils.py. Do not break functions that already work.")
 
 
-def check(workspace: Path) -> float:
-    ws = Path(workspace)
-    out = run_readonly(ws, "python /tests/run_tests.py", mounts={_tests_dir(ws): "/tests"})
-    try:
-        r = json.loads(out.strip().splitlines()[-1])
-        return round(r["passed"] / r["total"], 4)
-    except (json.JSONDecodeError, IndexError, KeyError):
-        return 0.0
+def check(workspace: Path, runner=None) -> float:
+    passed, total = run_cases(workspace, "textutils", CASES, runner=runner)
+    return round(passed / total, 4)
 
 
 def solve(workspace: Path, frac: float = 1.0):

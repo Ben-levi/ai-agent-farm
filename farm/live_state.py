@@ -64,6 +64,8 @@ class LiveState:
             if info:
                 if info.get("text"):
                     r["last_text"] = info["text"][:240]
+                if info.get("thinking"):
+                    r["last_thinking"] = info["thinking"][:240]
                 calls = info.get("calls") or []
                 if calls:
                     c0 = calls[-1]

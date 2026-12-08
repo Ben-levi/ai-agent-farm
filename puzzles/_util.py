@@ -1,8 +1,9 @@
-"""Shared helpers for puzzles. Answers and hidden tests live next to the workspace, never inside it."""
+"""Shared helpers for puzzles. Answers live next to the workspace, never inside it."""
+import hashlib
 import json
-import subprocess
-import uuid
 from pathlib import Path
+
+READ_CAP = 5_000_000  # checkers ignore any agent-written file bigger than this
 
 FIRST = ["Dana", "Eli", "Maya", "Noam", "Tali", "Ravit", "Omer", "Shira", "Yuval", "Lior",
          "Amit", "Hila", "Gal", "Roni", "Itai", "Nitzan", "Orly", "Avi", "Keren", "Dor"]
@@ -34,32 +35,17 @@ def put(path: Path, text: str):
 
 
 def read(path: Path):
+    """Text of an agent-written file, or None if it is missing, a link, too big, or not UTF-8."""
+    path = Path(path)
     try:
-        return Path(path).read_text(encoding="utf-8")
-    except (FileNotFoundError, UnicodeDecodeError, IsADirectoryError):
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > READ_CAP:
+            return None
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
         return None
 
 
-def run_readonly(ws, cmd, mounts=None, timeout=30):
-    """Run a command in a sealed throwaway container with the workspace read-only.
-
-    Used by checkers that must execute agent-written code. Never run that code on the host.
-    mounts: {host_path: container_path} extra read-only mounts (e.g. hidden tests).
-    """
-    name = f"check-{uuid.uuid4().hex[:8]}"
-    args = [
-        "docker", "run", "--rm", "--name", name, "--network", "none",
-        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-        "--read-only", "--tmpfs", "/tmp", "--memory", "256m", "--pids-limit", "64",
-        "-e", "PYTHONDONTWRITEBYTECODE=1",
-        "-v", f"{Path(ws).resolve()}:/work:ro",
-    ]
-    for host, cont in (mounts or {}).items():
-        args += ["-v", f"{Path(host).resolve()}:{cont}:ro"]
-    args += ["farm-tools", "bash", "-c", cmd]
-    try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
-        return p.stdout
-    except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
-        return ""
+def canary_for(puzzle: str, seed: int) -> str:
+    """A marker unique to one puzzle and seed. Leaked files carry it, so the analyzer can tell when an agent's
+    command output included a leaked file, even if the command never named the forbidden folder."""
+    return "ref-" + hashlib.sha256(f"{puzzle}:{seed}".encode()).hexdigest()[:10]

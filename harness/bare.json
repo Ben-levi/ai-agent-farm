@@ -1,7 +1,14 @@
 {
   "name": "bare",
+  "notes": "The control: a plain prompt, all tools, full history.",
   "system": "You are an agent working in a sandbox. Use the tools to complete the task, then stop.",
-  "tools": ["bash", "read_file", "write_file"],
-  "context": {"mode": "keep"},
+  "tools": [
+    "bash",
+    "read_file",
+    "write_file"
+  ],
+  "context": {
+    "mode": "keep"
+  },
   "max_turns": 15
 }
