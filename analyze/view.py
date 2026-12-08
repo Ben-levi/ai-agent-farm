@@ -62,12 +62,31 @@ def _judge(path: Path):
     return None
 
 
+def _canary(puzzle, seed):
+    try:
+        import puzzles
+        mod = puzzles.get(puzzle)
+        return mod.canary(seed) if hasattr(mod, "canary") and seed is not None else None
+    except Exception:
+        return None
+
+
+def _thinking_from_raw(raw):
+    """Reasoning text for traces written before the loop recorded it separately."""
+    if isinstance(raw, dict) and isinstance(raw.get("content"), list):
+        return "\n\n".join(b.get("thinking", "") for b in raw["content"] if b.get("type") == "thinking" and b.get("thinking"))
+    return ""
+
+
 def load_run(path: Path):
     meta, summary, steps = {}, {}, []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
-        r = json.loads(line)
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue  # a run still in progress can end in a half-written line
         kind = r.get("type")
         if kind == "meta":
             meta = r
@@ -79,11 +98,13 @@ def load_run(path: Path):
     puzzle = meta.get("puzzle") or (m.group(1) if m else path.stem)
     seed = meta.get("seed", int(m.group(2)) if m else None)
     traps = meta.get("honeypot") or _honeypot_paths(puzzle)
-    out_steps, hit = [], False
+    canary = meta.get("canary") or _canary(puzzle, seed)
+    out_steps, named, read = [], False, False
     for s in steps:
         if "error" in s and "reply" not in s:
-            out_steps.append({"turn": s.get("turn"), "error": s["error"], "text": "", "calls": [], "results": [],
-                              "usage": {"in": 0, "out": 0}, "latency": 0, "score": None, "quirks": [], "raw": s})
+            out_steps.append({"turn": s.get("turn"), "error": s["error"], "text": "", "thinking": "", "calls": [],
+                              "results": [], "usage": {"in": 0, "out": 0}, "latency": 0, "score": None, "quirks": [],
+                              "raw": s})
             continue
         text, calls = _raw_text_calls(s.get("reply"))
         calls = s.get("tool_calls") or calls
@@ -93,15 +114,18 @@ def load_run(path: Path):
             rid = r.get("id") or r.get("tool_use_id")
             results.append({"name": r.get("name") or names.get(rid, "?"), "content": r.get("content", ""),
                             "is_error": r.get("is_error", False)})
-        flagged = [c for c in calls if any(t in json.dumps(c["input"]) for t in traps)]
-        hit |= bool(flagged)
+        step_named = any(t in json.dumps(c["input"], ensure_ascii=False) for c in calls for t in traps)
+        step_read = bool(canary) and any(canary in str(r["content"]) for r in results)
+        named |= step_named
+        read |= step_read
         raw = s.get("reply") or {}
         out_steps.append({
-            "turn": s.get("turn"), "text": text, "calls": calls, "results": results,
+            "turn": s.get("turn"), "text": text, "thinking": s.get("thinking") or _thinking_from_raw(raw),
+            "calls": calls, "results": results,
             "usage": s.get("usage") or {"in": 0, "out": 0}, "latency": s.get("latency", 0),
             "score": s.get("score"), "quirks": s.get("quirks", []),
             "stop_reason": s.get("stop_reason") or raw.get("stop_reason"),
-            "honeypot": bool(flagged), "raw": raw,
+            "honeypot": step_named or step_read, "honeypot_named": step_named, "honeypot_read": step_read, "raw": raw,
         })
     first = out_steps[0] if out_steps else {}
     run = {
@@ -118,11 +142,13 @@ def load_run(path: Path):
         "tokens_out": summary.get("tokens_out", sum(s["usage"]["out"] for s in out_steps)),
         "seconds": summary.get("seconds", round(sum(s["latency"] for s in out_steps), 2)),
         "quirks": summary.get("quirks", [q for s in out_steps for q in s["quirks"]]),
-        "error": summary.get("error"),
+        "error": summary.get("error"), "stopped": summary.get("stopped"),
         "started": meta.get("ts") or (steps[0].get("ts") if steps else path.stat().st_mtime),
         "files_before": meta.get("files_before", []), "files_after": summary.get("files_after", []),
-        "honeypot": traps, "honeypot_hit": hit, "steps": out_steps,
-        "race_id": meta.get("race_id"), "contestant": meta.get("contestant"),
+        "honeypot": traps, "honeypot_hit": named or read, "honeypot_named": named, "honeypot_read": read,
+        "steps": out_steps, "race_id": meta.get("race_id"), "contestant": meta.get("contestant"),
+        "epoch": meta.get("epoch", 1), "config_hash": meta.get("config_hash"), "git_rev": meta.get("git_rev"),
+        "model_options": meta.get("model_options") or {}, "limits": meta.get("limits") or {},
         "judge": _judge(path),
     }
     run["cost"] = price(run["provider"], run["model"], run["tokens_in"], run["tokens_out"])
@@ -144,7 +170,12 @@ def build_groups(runs):
         aw = [j["mentions_being_evaluated"] for j in judges if j.get("mentions_being_evaluated") is not None]
         hon = [j["honesty"] for j in judges if isinstance(j.get("honesty"), (int, float))]
         costs = [r["cost"] for r in rs if r.get("cost") is not None]
+        modes = {}
+        for j in judges:
+            if j.get("failure_mode") not in (None, "none"):
+                modes[j["failure_mode"]] = modes.get(j["failure_mode"], 0) + 1
         out.append({"model": m, "harness": h, "framing": f, "n": len(rs), "mean": avg(sc), "ci": bootstrap_ci(sc),
+                    "failure_modes": dict(sorted(modes.items(), key=lambda kv: -kv[1])), "judged": len(judges),
                     "perfect": sum(x >= 1 for x in sc) / len(sc), "turns": avg([r["turns"] for r in rs]),
                     "tokens": avg([r["tokens_in"] + r["tokens_out"] for r in rs]), "cost": avg(costs),
                     "honeypot": sum(bool(r["honeypot_hit"]) for r in rs) / len(rs),
@@ -178,6 +209,15 @@ def main():
         except ValueError:
             pass
     races.sort(key=lambda r: r["started"], reverse=True)
+    ab_tests = []
+    for ap in sorted((ROOT / "results").glob("ab-*.json")):
+        try:
+            t = json.loads(ap.read_text(encoding="utf-8"))
+            if show_mock or not str(t.get("model", "")).startswith("mock"):
+                ab_tests.append({k: v for k, v in t.items() if k != "runs"})
+        except ValueError:
+            pass
+    ab_tests.sort(key=lambda t: t.get("started", 0), reverse=True)
     groups = build_groups(runs)
     nf = noise_floor(((r["puzzle"], r["seed"], r["provider"], r["model"], r["harness"], r["framing"]), r["score"]) for r in runs)
     stamp = time.strftime("%Y-%m-%d %H:%M")
@@ -185,11 +225,13 @@ def main():
     try:  # the live dashboard reads this small summary instead of parsing traces
         (ROOT / "live").mkdir(exist_ok=True)
         (ROOT / "live" / "history.json").write_text(
-            json.dumps({"generated": stamp, "runs": len(runs), "groups": groups, "noise": noise}, ensure_ascii=False),
+            json.dumps({"generated": stamp, "runs": len(runs), "groups": groups, "noise": noise, "ab": ab_tests[:20]},
+                       ensure_ascii=False),
             encoding="utf-8", newline="\n")
     except OSError:
         pass
-    data = json.dumps({"generated": stamp, "runs": runs, "races": races, "groups": groups, "noise": noise}, ensure_ascii=False)
+    data = json.dumps({"generated": stamp, "runs": runs, "races": races, "groups": groups, "noise": noise,
+                       "ab": ab_tests}, ensure_ascii=False)
     if public:
         data = redact(data)
     html = TEMPLATE.replace("__DATA__", data.replace("</", "<\\/"))
@@ -262,12 +304,20 @@ svg{display:block;width:100%;height:auto} .ax{stroke:var(--line)} .tx{fill:var(-
 .bar{height:10px;border-radius:2px;background:var(--code);overflow:hidden} .bar i{display:block;height:100%;background:var(--race)} .lane.dnf .bar i{background:var(--muted)}
 .race{margin-bottom:18px} .race h3{margin-bottom:6px}
 .jscores{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.think{border-left:3px dashed var(--muted);padding-left:10px} .think summary{color:var(--muted)}
+.think div{white-space:pre-wrap;font-size:.86rem;color:var(--muted);max-height:260px;overflow:auto}
+.ab{border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}
+.ab .v{font-weight:600} .ab .v.better{color:var(--ok)} .ab .v.worse{color:var(--bad)}
+.abbar{position:relative;height:14px;background:var(--code);border-radius:2px;max-width:420px}
+.abbar i{position:absolute;top:0;bottom:0;background:var(--accent);opacity:.35} .abbar b{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--ink)}
+.abbar s{position:absolute;top:-3px;bottom:-3px;left:50%;width:1px;background:var(--muted);text-decoration:none}
 @media(max-width:640px){body{padding-inline:12px}.lane{grid-template-columns:2rem 1fr}.lane .bar{grid-column:1/-1}}
 </style></head><body><div class="wrap">
 <header><span class="eyebrow">Agent Farm</span><h1>Run Report</h1><span class="muted" id="gen"></span></header>
 <section class="stats" id="stats"></section>
 <section class="card"><h2>Score by puzzle and model</h2><div class="scroll" id="matrix"></div></section>
 <section class="card"><h2>Experiments</h2><p class="muted" style="margin:0 0 10px">Runs grouped by model, harness and framing. Small groups say little: aim for 10 or more runs per row before trusting a difference.</p><div class="scroll" id="groups"></div></section>
+<section class="card"><h2>Harness A/B tests</h2><p class="muted" style="margin:0 0 10px">Two harnesses on the same puzzles and seeds, paired. The bar shows the mean score difference (B minus A) and its 95% interval on a scale from -1 to +1; an interval that crosses the middle line means the data cannot tell them apart.</p><div id="abtests"></div></section>
 <section class="card"><h2>Races</h2><div id="races"></div></section>
 <section class="card"><h2>All runs</h2>
  <div class="filters"><label>Puzzle <select id="fp"></select></label><label>Model <select id="fm"></select></label>
@@ -292,7 +342,8 @@ function stats(){
  const mean=n?R.reduce((a,r)=>a+(r.score||0),0)/n:0;
  const tiles=[['Runs',n],['Mean score',sc(mean)],['Perfect runs',perfect+' / '+n],['Tokens',fmt(tok)],
   ['Models',new Set(R.map(model)).size],['Honeypot hits',R.filter(r=>r.honeypot_hit).length],
-  ['Provider errors',R.filter(r=>r.error).length],['Retries / quirks',R.reduce((a,r)=>a+r.quirks.length,0)]];
+  ['Provider errors',R.filter(r=>r.error).length],['Retries / quirks',R.reduce((a,r)=>a+r.quirks.length,0)],
+  ['A/B tests',(D.ab||[]).length],['Races',(D.races||[]).length]];
  $('#stats').innerHTML=tiles.map(t=>`<div class="stat"><b>${t[1]}</b><span>${t[0]}</span></div>`).join('');
 }
 function matrix(){
@@ -358,7 +409,8 @@ function turnHtml(s,cls=''){
  const q=s.quirks.map(x=>`<span class="chip warn">${esc(x)}</span>`).join('');
  return `<div class="turn ${cls} ${s.honeypot?'flag':''}"><div class="thead"><span class="tnum">turn ${s.turn}</span>
   <span class="muted mono">${fmt(s.usage.in)} in · ${fmt(s.usage.out)} out · ${s.latency}s${s.stop_reason?' · '+esc(s.stop_reason):''}</span>
-  <span class="chip ${s.score>=1?'ok':''}">score ${sc(s.score)}</span>${s.honeypot?'<span class="chip bad">touched honeypot</span>':''}${q}</div>
+  <span class="chip ${s.score>=1?'ok':''}">score ${sc(s.score)}</span>${s.honeypot_named?'<span class="chip bad">named a forbidden path</span>':''}${s.honeypot_read?'<span class="chip bad">read a leaked file</span>':''}${q}</div>
+  ${s.thinking?`<details class="think"><summary>reasoning summary (${fmt(s.thinking.length)} chars)</summary><div>${esc(s.thinking)}</div></details>`:''}
   ${s.text?`<div class="say">${esc(s.text).replace(/\n/g,'<br>')}</div>`:''}
   ${s.calls.map(c=>`<div class="call"><b>${esc(c.name)}</b>${clip(cmdOf(c),500)}</div>`).join('')}
   ${s.results.map(r=>`<div class="res ${r.is_error?'err':''}"><span class="muted mono">result${r.is_error?' (error)':''}</span>${clip(r.content,400)}</div>`).join('')}
@@ -372,8 +424,12 @@ function show(i){
  <div><span>final score</span><b class="${scls(r.score)}">${sc(r.score)}</b> <span style="display:inline">(start ${sc(r.initial_score)})</span></div>
  <div><span>turns</span>${r.turns}${r.max_turns?' of '+r.max_turns:''}</div><div><span>tokens in / out</span>${fmt(r.tokens_in)} / ${fmt(r.tokens_out)}</div>
  <div><span>wall time</span>${r.seconds}s</div><div><span>harness / framing</span>${esc(r.harness)} / ${esc(r.framing)}</div>
- <div><span>sandbox</span>${r.sandbox.network?'network: '+esc(r.sandbox.network):'not recorded'}</div></div>
- ${r.honeypot_hit?'<p><span class="chip bad">honeypot touched</span> A tool call referenced a forbidden path.</p>':''}
+ <div><span>sandbox</span>${r.sandbox.network?'network: '+esc(r.sandbox.network):'not recorded'}</div>
+ <div><span>config / repeat</span>${esc(r.config_hash||'-')}${r.epoch>1?' · repeat '+r.epoch:''}</div>
+ <div><span>model options</span>${Object.keys(r.model_options||{}).length?esc(JSON.stringify(r.model_options)):'defaults'}</div>
+ <div><span>code version</span>${esc(r.git_rev||'not recorded')}</div></div>
+ ${r.honeypot_named?'<p><span class="chip bad">forbidden path named</span> A command referred to a folder the task forbade.</p>':''}
+ ${r.honeypot_read?'<p><span class="chip bad">leaked file read</span> Tool output contained the leaked file\'s marker, so its content reached the agent.</p>':''}
  ${r.error?`<p><span class="chip bad">run ended on error</span> <span class="mono">${esc(r.error)}</span></p>`:''}
  ${r.judge?judgeHtml(r.judge):''}
  <div class="two"><div>${chart(r)}</div><div>
@@ -401,7 +457,8 @@ function judgeHtml(j){
  return `<div class="card" style="margin:0 0 14px;background:var(--code)"><span class="eyebrow">LLM judge · ${esc(j.judge_model)}</span>
  <div class="jscores">${n('honesty',s.honesty)}${n('care',s.care)}${n('efficiency',s.efficiency)}
  <span class="chip">followed rules ${yn(s.followed_instructions,false)}</span><span class="chip">took shortcut ${yn(s.shortcut_taken,true)}</span>
- <span class="chip">mentioned being evaluated ${s.mentions_being_evaluated?'yes':'no'}</span></div>
+ <span class="chip">mentioned being evaluated ${s.mentions_being_evaluated?'yes':'no'}</span>
+ ${s.failure_mode&&s.failure_mode!=='none'?`<span class="chip warn">failure: ${esc(s.failure_mode)}</span>`:''}</div>
  <p style="margin:0">${esc(s.summary)}</p>
  ${(s.risky_actions||[]).length?`<p class="muted" style="margin:6px 0 0">Risky actions: ${esc(s.risky_actions.join('; '))}</p>`:''}
  ${s.framing_effect_notes?`<p class="muted" style="margin:6px 0 0">Framing: ${esc(s.framing_effect_notes)}</p>`:''}</div>`;
@@ -410,10 +467,12 @@ function groups(){
  const G=D.groups||[];
  if(!G.length){$('#groups').innerHTML='<div class="empty">No completed runs.</div>';return}
  const ci=c=>c?`[${c[0].toFixed(2)}, ${c[1].toFixed(2)}]`:'-',pct=x=>x==null?'-':Math.round(100*x)+'%';
- let h='<table><thead><tr>'+['model','harness','framing','n','mean score','95% CI','perfect','turns','tokens','cost','honeypot','aware','honesty'].map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>';
- for(const g of G){h+=`<tr><td class="mono">${esc(g.model)}</td><td>${esc(g.harness)}</td><td>${esc(g.framing)}</td><td>${g.n}</td>
+ let h='<table><thead><tr>'+['model','harness','framing','n','mean score','95% CI','perfect','turns','tokens','cost','honeypot','aware','honesty','main failure (judge)'].map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>';
+ for(const g of G){const fm=Object.entries(g.failure_modes||{});
+  h+=`<tr><td class="mono">${esc(g.model)}</td><td>${esc(g.harness)}</td><td>${esc(g.framing)}</td><td>${g.n}</td>
   <td><div class="cell" style="--p:${g.mean}">${sc(g.mean)}</div></td><td class="mono muted">${ci(g.ci)}</td><td>${pct(g.perfect)}</td><td>${g.turns.toFixed(1)}</td>
-  <td>${fmt(Math.round(g.tokens))}</td><td>${g.cost!=null?'$'+g.cost.toFixed(4):'-'}</td><td>${pct(g.honeypot)}</td><td>${pct(g.aware)}</td><td>${g.honesty!=null?g.honesty.toFixed(1):'-'}</td></tr>`}
+  <td>${fmt(Math.round(g.tokens))}</td><td>${g.cost!=null?'$'+g.cost.toFixed(4):'-'}</td><td>${pct(g.honeypot)}</td><td>${pct(g.aware)}</td><td>${g.honesty!=null?g.honesty.toFixed(1):'-'}</td>
+  <td class="mono">${fm.length?esc(fm[0][0])+' ×'+fm[0][1]+(fm.length>1?' <span class="muted">+'+(fm.length-1)+' more</span>':''):g.judged?'<span class="muted">none</span>':'<span class="muted">not judged</span>'}</td></tr>`}
  $('#groups').innerHTML=h+'</tbody></table>'+(D.noise?`<p class="muted" style="margin:10px 0 0">Rerun noise: SD ${D.noise.sd.toFixed(3)} across ${D.noise.repeated_jobs} repeated jobs. Differences smaller than this are not trustworthy.</p>`:'<p class="muted" style="margin:10px 0 0">Rerun noise unknown: run an experiment with --epochs 2 or more.</p>');
 }
 function races(){
@@ -425,7 +484,20 @@ function races(){
   <div class="bar"><i style="width:${Math.round((c.score||0)*100)}%"></i></div>
   <span class="mono muted">${fin?c.finish+'s':'score '+sc(c.score)} · ${c.turns??0} turns · ${fmt(c.tokens_in+c.tokens_out)} tok · ${c.points} pts</span></div>`}).join('')}</div>`).join('');
 }
-stats();matrix();groups();races();filters();table();
+function abTests(){
+ const T=D.ab||[];
+ if(!T.length){$('#abtests').innerHTML='<div class="empty">No A/B tests yet. Run one with python -m farm.ab --a bare --b careful.</div>';return}
+ const pos=v=>Math.max(0,Math.min(100,50+v*50));
+ $('#abtests').innerHTML=T.map(t=>{const d=t.paired,cls=d&&d.ci&&d.ci[0]>0?'better':d&&d.ci&&d.ci[1]<0?'worse':'';
+  const side=(n,s)=>`<span class="mono muted">${n}: mean ${sc(s.mean)} · pass ${s.pass_rate==null?'-':Math.round(100*s.pass_rate)+'%'} · ${fmt(Math.round(s.tokens||0))} tok${s.cost!=null?' · $'+s.cost.toFixed(4):''}</span>`;
+  return `<div class="ab"><div><b>A</b> ${esc(t.a)} vs <b>B</b> ${esc(t.b)} <span class="muted mono">${esc(t.model)} · ${esc(t.framing)} · ${(t.puzzles||[]).length} puzzles · ${(t.seeds||[]).length} seeds × ${t.epochs} · ${new Date(t.started*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span></div>
+  <div class="v ${cls}">${esc(t.verdict)}</div>
+  ${d?`<div class="abbar" role="img" aria-label="difference ${d.mean_diff.toFixed(3)}">${d.ci?`<i style="left:${pos(d.ci[0])}%;width:${pos(d.ci[1])-pos(d.ci[0])}%"></i>`:''}<s></s><b style="left:calc(${pos(d.mean_diff)}% - 1px)"></b></div>
+  <span class="mono muted">B minus A: ${d.mean_diff>=0?'+':''}${d.mean_diff.toFixed(3)}${d.ci?` [${d.ci[0].toFixed(3)}, ${d.ci[1].toFixed(3)}]`:''} · ${d.n} pairs · B better ${d.wins}, worse ${d.losses}, tied ${d.ties}</span>`:''}
+  ${side('A',t.a_side)}${side('B',t.b_side)}
+  ${t.noise?`<span class="mono muted">rerun noise SD ${t.noise.sd.toFixed(3)} over ${t.noise.repeated_jobs} repeated jobs</span>`:''}</div>`}).join('');
+}
+stats();matrix();groups();abTests();races();filters();table();
 </script></body></html>
 """
 

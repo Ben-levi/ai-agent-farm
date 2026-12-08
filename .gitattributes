@@ -1,0 +1,3 @@
+# Keep LF line endings everywhere: the code runs on Windows hosts and inside Linux containers alike.
+* text=auto eol=lf
+*.png binary

@@ -1,9 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent Farm Map</title>
+<meta name="claude:search" content="A one-page map of the Agent Farm project, a local lab for running AI agents in sealed containers. A wide diagram shows how puzzles and harness configs feed the runners, the agent loop, the sandbox, model APIs, checkers, traces, reports, the judge and the live dashboard, with solid boxes for built parts and dashed ones for untested parts. Below it, three lists say what is built, what needs attention and what comes next. Similar to an architecture diagram or system overview.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: one wide figure that scrolls inside its own frame, then a status list. Solid = built, dashed = planned, amber = needs attention. */
+/* Layout: one wide figure that scrolls inside its own frame, then a status list. Solid = built, dashed = untested or not
+   yet run, amber = needs attention. */
 :root {
   --bg: #F2F4F6; --surface: #FFFFFF; --ink: #16222C; --muted: #566774; --line: #D3DAE0;
   --accent: #0A6C8C; --accent-soft: #DCEEF4; --ok: #1F7A4D; --warn: #B45309; --warn-soft: #FBEBD3;
@@ -21,11 +28,10 @@
   --bg: #0F161C; --surface: #17212A; --ink: #E6EDF2; --muted: #93A4B1; --line: #2A3844;
   --accent: #4FB6D6; --accent-soft: #14323F; --ok: #52C28A; --warn: #E8A64F; --warn-soft: #3A2B14; color-scheme: dark;
 }
-body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; padding-inline: 16px; padding-block: 32px 64px; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; padding-inline: 16px; padding-block: 32px 64px; margin: 0; }
 .wrap { max-width: 1040px; margin-inline: auto; display: flex; flex-direction: column; gap: 32px; }
 h1, h2 { font-family: var(--font-display); margin: 0; line-height: 1.1; text-wrap: balance; }
 h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); letter-spacing: -0.02em; }
-h2 { font-size: 1.4rem; }
 p { margin: 0; max-width: 68ch; }
 .eyebrow { font-family: var(--font-mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }
 .lede { color: var(--muted); font-size: 1.05rem; }
@@ -55,17 +61,18 @@ svg { display: block; min-width: 940px; width: 100%; height: auto; color: var(--
 .panel ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 6px; font-size: 0.93rem; }
 .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
-
+</head>
+<body>
 <div class="wrap">
 <header>
-  <span class="eyebrow">Project map · D:\Ben\Ai farm</span>
+  <span class="eyebrow">Project map · github.com/Ben-levi/ai-agent-farm</span>
   <h1>Agent Farm Map</h1>
-  <p class="lede">What exists today and what is still to build. Solid boxes work now, dashed boxes are planned, and the amber box needs your attention.</p>
+  <p class="lede">How the pieces connect, and which ones have been proven. Solid boxes are built and tested; dashed boxes are built but not yet exercised for real; amber needs your attention.</p>
 </header>
 
 <figure>
   <div class="scroll" tabindex="0">
-  <svg viewBox="0 0 1000 620" role="img" aria-label="Project map. Puzzles and a run script feed an agent loop on the host. The loop calls model APIs through adapters, runs tools inside a no-network container, and writes JSONL traces that become an HTML report. Planned: harness configs, a parallel runner with race referee, harder puzzles, and an LLM judge.">
+  <svg viewBox="0 0 1000 700" role="img" aria-label="Project map. Puzzles, harness configs and A/B experiments feed three runners, which start the agent loop on your PC. The loop calls model APIs through adapters and runs every tool inside a no-network container. Host-side checkers score the workspace. Traces feed the report, which is published to GitHub Pages, and the judge adds behavior scores. A live dashboard reads status files and launches A/B tests.">
     <defs>
       <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
       <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-p"/></marker>
@@ -78,99 +85,128 @@ svg { display: block; min-width: 940px; width: 100%; height: auto; color: var(--
 
     <!-- inputs -->
     <rect class="box" x="20" y="70" width="190" height="70" rx="3"/><circle class="d-ok" cx="198" cy="82" r="5"/>
-    <text class="t-b" x="34" y="96">Puzzles × 7</text><text class="t-m" x="34" y="114">generator + checker</text><text class="t-m" x="34" y="129">answers kept hidden</text>
-    <rect class="plan" x="20" y="170" width="190" height="70" rx="3"/><circle class="d-plan" cx="198" cy="182" r="5"/>
-    <text class="t-b" x="34" y="196">Harness configs</text><text class="t-m" x="34" y="214">prompt, tools, memory</text><text class="t-m" x="34" y="229">+ what agent is told</text>
-    <rect class="plan" x="20" y="270" width="190" height="60" rx="3"/><circle class="d-plan" cx="198" cy="282" r="5"/>
-    <text class="t-b" x="34" y="296">Harder puzzles</text><text class="t-m" x="34" y="314">so scores stop at 1.0</text>
+    <text class="t-b" x="34" y="96">Puzzles × 11</text><text class="t-m" x="34" y="114">7 easy, 4 hard, 2 honeypots</text><text class="t-m" x="34" y="129">answers kept hidden</text>
+    <rect class="box" x="20" y="160" width="190" height="70" rx="3"/><circle class="d-ok" cx="198" cy="172" r="5"/>
+    <text class="t-b" x="34" y="186">Harness configs × 9</text><text class="t-m" x="34" y="204">prompt, tools, context,</text><text class="t-m" x="34" y="219">effort, reasoning, framing</text>
+    <rect class="box" x="20" y="250" width="190" height="70" rx="3"/><circle class="d-ok" cx="198" cy="262" r="5"/>
+    <text class="t-b" x="34" y="276">Experiments and A/B</text><text class="t-m" x="34" y="294">dev/test seeds, repeats,</text><text class="t-m" x="34" y="309">paired verdicts</text>
 
     <!-- runners -->
     <rect class="box" x="240" y="70" width="190" height="70" rx="3"/><circle class="d-ok" cx="418" cy="82" r="5"/>
-    <text class="t-b" x="254" y="96">run_one.py</text><text class="t-m" x="254" y="114">one agent, one puzzle</text><text class="t-m" x="254" y="129">prints every step</text>
-    <rect class="plan" x="240" y="170" width="190" height="70" rx="3"/><circle class="d-plan" cx="418" cy="182" r="5"/>
-    <text class="t-b" x="254" y="196">Runner + referee</text><text class="t-m" x="254" y="214">parallel races, budget</text><text class="t-m" x="254" y="229">cap, kill switch</text>
+    <text class="t-b" x="254" y="96">run_one.py</text><text class="t-m" x="254" y="114">one agent, every step,</text><text class="t-m" x="254" y="129">reasoning included</text>
+    <rect class="box" x="240" y="160" width="190" height="70" rx="3"/><circle class="d-ok" cx="418" cy="172" r="5"/>
+    <text class="t-b" x="254" y="186">Runner</text><text class="t-m" x="254" y="204">parallel, spend cap,</text><text class="t-m" x="254" y="219">kill switch</text>
+    <rect class="box" x="240" y="250" width="190" height="70" rx="3"/><circle class="d-ok" cx="418" cy="262" r="5"/>
+    <text class="t-b" x="254" y="276">Race referee</text><text class="t-m" x="254" y="294">same start; the checker</text><text class="t-m" x="254" y="309">decides; seasons</text>
 
     <line class="wire" x1="210" y1="105" x2="238" y2="105" marker-end="url(#a)"/>
-    <line class="wire-plan" x1="210" y1="205" x2="238" y2="205" marker-end="url(#ap)"/>
-    <line class="wire-plan" x1="335" y1="170" x2="335" y2="142" marker-end="url(#ap)"/>
-    <text class="t-m" x="343" y="160">wraps</text>
+    <line class="wire" x1="210" y1="195" x2="238" y2="195" marker-end="url(#a)"/>
+    <line class="wire" x1="210" y1="285" x2="238" y2="285" marker-end="url(#a)"/>
+    <line class="wire" x1="430" y1="105" x2="458" y2="105"/>
+    <line class="wire" x1="430" y1="195" x2="458" y2="195"/>
+    <line class="wire" x1="430" y1="285" x2="458" y2="285"/>
+    <line class="wire" x1="458" y1="105" x2="458" y2="285"/>
+    <line class="wire" x1="458" y1="155" x2="478" y2="155" marker-end="url(#a)"/>
 
     <!-- agent loop -->
     <rect class="core" x="480" y="110" width="200" height="90" rx="3"/><circle class="d-ok" cx="668" cy="122" r="5"/>
-    <text class="t-b" x="494" y="136">Agent loop</text><text class="t-m" x="494" y="154">~100 lines, neutral history</text><text class="t-m" x="494" y="170">API keys stay here</text><text class="t-m" x="494" y="186">never enter the box</text>
-    <polyline class="wire" points="430,105 460,105 460,135 478,135" marker-end="url(#a)"/>
-    <polyline class="wire-plan" points="430,205 460,205 460,175 478,175" marker-end="url(#ap)"/>
+    <text class="t-b" x="494" y="136">Agent loop</text><text class="t-m" x="494" y="154">neutral history,</text><text class="t-m" x="494" y="170">reasoning logged,</text><text class="t-m" x="494" y="186">API keys stay here</text>
 
     <!-- model APIs -->
     <rect class="group" x="745" y="36" width="250" height="284" rx="6"/>
     <line class="wire" x1="680" y1="155" x2="743" y2="155" marker-start="url(#a)" marker-end="url(#a)"/>
-    <text class="t-l" x="690" y="147">calls</text><text class="t-m" x="684" y="172">via adapters</text>
-
+    <text class="t-l" x="690" y="147">calls</text><text class="t-m" x="684" y="172">adapters</text>
     <rect class="warnbox" x="760" y="52" width="220" height="56" rx="3"/><circle class="d-warn" cx="968" cy="64" r="5"/>
-    <text class="t-b" x="774" y="75">Anthropic · Haiku</text><text class="t-w" x="774" y="95">key rejected (401), replace it</text>
+    <text class="t-b" x="774" y="75">Anthropic · Haiku 5.5</text><text class="t-w" x="774" y="95">key rejected (401), replace it</text>
     <rect class="plan" x="760" y="118" width="220" height="56" rx="3"/><circle class="d-plan" cx="968" cy="130" r="5"/>
-    <text class="t-b" x="774" y="141">Gemini Flash</text><text class="t-m" x="774" y="161">adapter written, untested</text>
+    <text class="t-b" x="774" y="141">Gemini Flash</text><text class="t-m" x="774" y="161">adapter tested offline</text>
     <rect class="plan" x="760" y="184" width="220" height="56" rx="3"/><circle class="d-plan" cx="968" cy="196" r="5"/>
-    <text class="t-b" x="774" y="207">Groq</text><text class="t-m" x="774" y="227">adapter written, untested</text>
+    <text class="t-b" x="774" y="207">Groq</text><text class="t-m" x="774" y="227">adapter tested offline</text>
     <rect class="plan" x="760" y="250" width="220" height="56" rx="3"/><circle class="d-plan" cx="968" cy="262" r="5"/>
-    <text class="t-b" x="774" y="273">OpenRouter</text><text class="t-m" x="774" y="293">adapter written, untested</text>
+    <text class="t-b" x="774" y="273">OpenRouter</text><text class="t-m" x="774" y="293">adapter tested offline</text>
 
     <!-- sandbox -->
     <line class="wire" x1="580" y1="200" x2="580" y2="298" marker-end="url(#a)"/>
-    <text class="t-l" x="590" y="250">tool calls</text><text class="t-m" x="590" y="266">docker exec</text>
-    <rect class="box" x="480" y="300" width="200" height="170" rx="6"/><circle class="d-ok" cx="668" cy="312" r="5"/>
+    <text class="t-l" x="590" y="250">tool calls</text><text class="t-m" x="590" y="266">all run inside</text>
+    <rect class="box" x="480" y="300" width="200" height="170" rx="6"/><circle class="d-warn" cx="668" cy="312" r="5"/>
     <text class="t-b" x="494" y="324">Sandbox container</text>
     <rect class="core" x="500" y="338" width="160" height="40" rx="3"/><text class="t-b" x="512" y="356">Tools</text><text class="t-m" x="512" y="371">bash, read, write</text>
     <rect class="core" x="500" y="392" width="160" height="40" rx="3"/><text class="t-b" x="512" y="410">Workspace</text><text class="t-m" x="512" y="425">throwaway files</text>
-    <text class="t-m" x="494" y="454">no network · non-root · capped</text>
+    <text class="t-m" x="494" y="452">no network · capped · reaped</text>
+    <text class="t-w" x="494" y="466">local Docker won't start</text>
 
     <!-- checkers -->
-    <rect class="box" x="240" y="340" width="190" height="90" rx="3"/><circle class="d-ok" cx="418" cy="352" r="5"/>
-    <text class="t-b" x="254" y="366">Checkers</text><text class="t-m" x="254" y="384">run on the host</text><text class="t-m" x="254" y="400">scored after every turn</text><text class="t-m" x="254" y="416">fix_bug: sealed box</text>
+    <rect class="box" x="240" y="350" width="190" height="100" rx="3"/><circle class="d-ok" cx="418" cy="362" r="5"/>
+    <text class="t-b" x="254" y="376">Checkers (host)</text><text class="t-m" x="254" y="394">code graded on inputs</text><text class="t-m" x="254" y="410">only; answers never</text><text class="t-m" x="254" y="426">enter a container;</text><text class="t-m" x="254" y="442">canaries catch leaks</text>
     <line class="wire" x1="430" y1="412" x2="498" y2="412" marker-end="url(#a)"/>
     <text class="t-l" x="440" y="404">reads</text>
 
+    <!-- live dashboard -->
+    <rect class="plan" x="20" y="370" width="190" height="110" rx="3"/><circle class="d-plan" cx="198" cy="382" r="5"/>
+    <text class="t-b" x="34" y="396">Live dashboard</text><text class="t-m" x="34" y="414">desktop app: Live,</text><text class="t-m" x="34" y="430">Results, Workbench,</text><text class="t-m" x="34" y="446">Health; reads live/</text><text class="t-m" x="34" y="462">tested with a stub only</text>
+    <line class="wire-plan" x1="115" y1="370" x2="115" y2="322" marker-end="url(#ap)"/>
+    <text class="t-m" x="122" y="350">edits, launches</text>
+
+    <!-- tests and CI -->
+    <rect class="plan" x="20" y="510" width="410" height="80" rx="3"/><circle class="d-plan" cx="418" cy="522" r="5"/>
+    <text class="t-b" x="34" y="536">Tests and CI</text>
+    <text class="t-m" x="34" y="554">64 unit tests pass with no Docker and no key;</text>
+    <text class="t-m" x="34" y="570">CI runs them plus the Docker sandbox checks on GitHub,</text>
+    <text class="t-m" x="34" y="584">once the new code is pushed</text>
+
     <!-- traces and report -->
     <polyline class="wire" points="680,188 720,188 720,395 758,395" marker-end="url(#a)"/>
-    <text class="t-l" x="728" y="300">trace</text>
+    <text class="t-l" x="684" y="300">trace</text>
     <rect class="box" x="760" y="360" width="220" height="70" rx="3"/><circle class="d-ok" cx="968" cy="372" r="5"/>
-    <text class="t-b" x="774" y="386">results/*.jsonl</text><text class="t-m" x="774" y="404">every request, reply,</text><text class="t-m" x="774" y="419">tool output, token count</text>
+    <text class="t-b" x="774" y="386">results/*.jsonl</text><text class="t-m" x="774" y="404">every request, reply,</text><text class="t-m" x="774" y="419">reasoning, tool output</text>
     <line class="wire" x1="870" y1="430" x2="870" y2="478" marker-end="url(#a)"/>
     <text class="t-l" x="880" y="458">view.py</text>
     <rect class="core" x="760" y="480" width="220" height="70" rx="3"/><circle class="d-ok" cx="968" cy="492" r="5"/>
-    <text class="t-b" x="774" y="506">report.html</text><text class="t-m" x="774" y="524">score matrix, timelines,</text><text class="t-m" x="774" y="539">side-by-side compare</text>
+    <text class="t-b" x="774" y="506">report.html</text><text class="t-m" x="774" y="524">intervals, A/B, races,</text><text class="t-m" x="774" y="539">timelines, compare</text>
+    <line class="wire" x1="870" y1="550" x2="870" y2="588" marker-end="url(#a)"/>
+    <text class="t-l" x="880" y="572">publish</text>
+    <rect class="box" x="760" y="590" width="220" height="60" rx="3"/><circle class="d-ok" cx="968" cy="602" r="5"/>
+    <text class="t-b" x="774" y="614">GitHub Pages</text><text class="t-m" x="774" y="632">redacted copy, public</text>
 
-    <rect class="plan" x="480" y="500" width="200" height="70" rx="3"/><circle class="d-plan" cx="668" cy="512" r="5"/>
-    <text class="t-b" x="494" y="526">LLM judge</text><text class="t-m" x="494" y="544">rates behavior from</text><text class="t-m" x="494" y="559">traces, flags shortcuts</text>
-    <line class="wire-plan" x1="680" y1="535" x2="758" y2="535" marker-end="url(#ap)"/>
-    <text class="t-m" x="690" y="527">adds scores</text>
+    <rect class="box" x="480" y="500" width="200" height="80" rx="3"/><circle class="d-ok" cx="668" cy="512" r="5"/>
+    <text class="t-b" x="494" y="526">LLM judge</text><text class="t-m" x="494" y="544">behavior, failure mode;</text><text class="t-m" x="494" y="560">calibrate against</text><text class="t-m" x="494" y="574">your own labels</text>
+    <line class="wire" x1="680" y1="530" x2="758" y2="530" marker-end="url(#a)"/>
+    <text class="t-m" x="684" y="522">adds scores</text>
 
     <!-- legend -->
-    <rect class="box" x="20" y="590" width="26" height="14" rx="2"/><text class="t-m" x="54" y="601">built and working</text>
-    <rect class="plan" x="200" y="590" width="26" height="14" rx="2"/><text class="t-m" x="234" y="601">planned or untested</text>
-    <rect class="warnbox" x="400" y="590" width="26" height="14" rx="2"/><text class="t-m" x="434" y="601">needs attention</text>
+    <rect class="box" x="20" y="664" width="26" height="14" rx="2"/><text class="t-m" x="54" y="675">built and tested</text>
+    <rect class="plan" x="200" y="664" width="26" height="14" rx="2"/><text class="t-m" x="234" y="675">built, not yet exercised for real</text>
+    <rect class="warnbox" x="470" y="664" width="26" height="14" rx="2"/><text class="t-m" x="504" y="675">needs attention</text>
   </svg>
   </div>
-  <figcaption>The agent loop runs on your PC with your keys. Only tool commands run inside the sealed container, and checkers read the workspace from outside so an agent never grades itself.</figcaption>
+  <figcaption>The agent loop runs on your PC with your keys. Every tool call runs inside the sealed container, and the checkers read the workspace from outside, so an agent can neither see the answers nor grade itself.</figcaption>
 </figure>
 
 <section class="lists">
   <div class="panel built"><h3>Built</h3><ul>
-    <li>Sealed tool container, 6 isolation checks pass</li>
-    <li>Raw agent loop with three tools</li>
-    <li>Seven puzzles with partial-credit checkers</li>
-    <li>Full JSONL logging and the HTML report</li>
+    <li>Sandbox where every tool runs inside: timeouts, output and file caps, leftover processes killed</li>
+    <li>Agent loop with reasoning summaries in every trace</li>
+    <li>11 puzzles; code graded without exposing answers; honeypot canaries</li>
+    <li>Runner, race referee, seasons, A/B tests with paired verdicts</li>
+    <li>9 harnesses, including effort and reasoning variants</li>
+    <li>Judge with failure modes, and a calibration tool</li>
+    <li>Report with confidence intervals, published to GitHub Pages</li>
+    <li>64 unit tests that need neither Docker nor a key</li>
   </ul></div>
   <div class="panel attn"><h3>Needs attention</h3><ul>
-    <li>Anthropic key returns 401, so no new runs yet</li>
-    <li>Gemini, Groq and OpenRouter adapters have not made a live call</li>
-    <li>Haiku scored 1.0 everywhere, so puzzles are too easy</li>
+    <li>Anthropic key returns 401: replace it in .env</li>
+    <li>Docker Desktop crashes at startup in its Model Runner feature, so nothing runs locally</li>
+    <li>Sandbox changes are proven only once CI runs on GitHub</li>
+    <li>Dashboard not yet opened in the Claude desktop app</li>
   </ul></div>
-  <div class="panel next"><h3>Still to build</h3><ul>
-    <li>Parallel runner, cost meter, kill switch</li>
-    <li>Race referee and live view</li>
-    <li>Harness configs and the framing experiment</li>
-    <li>LLM judge and harder puzzles</li>
+  <div class="panel next"><h3>Next</h3><ul>
+    <li>First real A/B test on the hard puzzles</li>
+    <li>Label 20 runs to calibrate the judge</li>
+    <li>Add free models (Gemini, Groq, OpenRouter) for a model league</li>
+    <li>Export traces to standard tools (Inspect AI, OpenTelemetry)</li>
+    <li>Automated prompt tuning on dev seeds, confirmed on test seeds</li>
   </ul></div>
 </section>
 </div>
+</body>
+</html>

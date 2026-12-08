@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.loop import TOOLS
 from agent.providers import make
-from farm.run_one import load_env
+from farm.common import load_env
 
 SAMPLE = [
     {"role": "user", "content": "do it"},
@@ -41,10 +41,6 @@ def offline() -> bool:
         ok &= good
         print(f"{'PASS' if good else 'FAIL'}  {name} request shape")
     return ok
-
-
-class _Box:
-    """Stand-in tool result so the live test needs no Docker."""
 
 
 def live(specs) -> bool:

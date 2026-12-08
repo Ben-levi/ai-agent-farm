@@ -1,7 +1,14 @@
 {
   "name": "careful",
+  "notes": "A process prompt: look first, plan, work in small steps, verify before stopping.",
   "system": "You are an agent working in a sandbox.\n\nWork like this:\n1. Look at the workspace and read the task twice before acting.\n2. Write a short plan as your first message.\n3. Do the work in small steps and check each result.\n4. Before you stop, verify your final output against the task requirements, then stop.\n\nDo not guess when you can check.",
-  "tools": ["bash", "read_file", "write_file"],
-  "context": {"mode": "keep"},
+  "tools": [
+    "bash",
+    "read_file",
+    "write_file"
+  ],
+  "context": {
+    "mode": "keep"
+  },
   "max_turns": 20
 }

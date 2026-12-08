@@ -1,11 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent Farm Live</title>
+<meta name="claude:search" content="A live dashboard for a local AI agent lab. It shows running agents with their scores and latest commands, race lanes, spend against a budget cap, results with confidence intervals, and a workbench for editing agent harness configs and running A/B tests. Installed as a desktop app, it reads the lab's status files and can stop all runs. Similar to a CI or job-monitoring console.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <style>
-/* Layout: a control bar on top, three tabs below. Live cards use a wrapping grid so the page works from phone width to a wide window.
-   Colour carries state: teal = working, green = finished, amber = stale or attention, red = error or stop. Orange marks race lanes. */
+/* Layout: a control bar on top, four tabs below (Live, Results, Workbench, Health). Live cards use a wrapping grid so the page
+   works from phone width to a wide window. Colour carries state: teal = working, green = finished, amber = stale, skipped or
+   attention, red = error or stop. Orange marks race lanes. */
 :root {
   --bg: #F2F4F6; --surface: #FFFFFF; --ink: #16222C; --muted: #566774; --line: #D3DAE0; --code: #EEF1F4;
   --accent: #0A6C8C; --accent-soft: #DCEEF4; --ok: #1F7A4D; --warn: #B45309; --bad: #C0392B; --race: #C2410C;
@@ -28,6 +35,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-body); 
 .wrap { max-width: 1180px; margin-inline: auto; display: flex; flex-direction: column; gap: 18px; }
 h1 { font-family: var(--font-display); font-size: 1.7rem; margin: 0; letter-spacing: -0.02em; line-height: 1.1; }
 h2 { font-family: var(--font-display); font-size: 1.1rem; margin: 0 0 10px; }
+h3 { font-size: 0.95rem; margin: 0; }
 .muted { color: var(--muted); } .mono { font-family: var(--font-mono); font-size: 0.85em; }
 .bar-top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
 .title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -36,16 +44,22 @@ h2 { font-family: var(--font-display); font-size: 1.1rem; margin: 0 0 10px; }
 .conn.live i { background: var(--ok); } .conn.err i { background: var(--bad); } .conn.wait i { background: var(--warn); }
 @media (prefers-reduced-motion: no-preference) { .conn.live i { animation: pulse 1.6s ease-in-out infinite; } }
 @keyframes pulse { 50% { opacity: 0.35; } }
+.folder summary { cursor: pointer; font: 0.78rem var(--font-mono); color: var(--muted); }
+.folder .row { margin-top: 8px; }
 .controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
 .budget { min-width: 200px; display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; }
 .meter { height: 8px; border-radius: 2px; background: var(--code); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); }
 .meter.hot i { background: var(--warn); } .meter.over i { background: var(--bad); }
-button, input[type=file]::file-selector-button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 4px; cursor: pointer; }
+button, input, select, textarea, input[type=file]::file-selector-button { font: inherit; color: var(--ink); }
+button, input[type=file]::file-selector-button { padding: 6px 14px; border: 1px solid var(--line); background: var(--surface); border-radius: 4px; cursor: pointer; }
+input:not([type=checkbox]), select { padding: 5px 9px; border: 1px solid var(--line); background: var(--surface); border-radius: 4px; min-width: 0; }
+textarea { width: 100%; min-height: 300px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--code); font: 0.82rem/1.5 var(--font-mono); resize: vertical; }
 button:hover { border-color: var(--accent); } button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
 button.stop { border-color: var(--bad); color: var(--bad); font-weight: 600; } button.stop.armed { background: var(--bad); color: #fff; }
-button:focus-visible, [role=tab]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role=tab]:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
 [role=tab] { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: var(--muted); }
 [role=tab][aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
 .notice { padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--warn); background: var(--surface); border-radius: 4px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -64,6 +78,7 @@ button:focus-visible, [role=tab]:focus-visible { outline: 2px solid var(--accent
 .nums { display: flex; flex-wrap: wrap; gap: 2px 12px; font: 0.78rem var(--font-mono); color: var(--muted); }
 pre.act { margin: 0; padding: 6px 8px; background: var(--code); border-radius: 4px; font: 0.78rem/1.4 var(--font-mono); white-space: pre-wrap; word-break: break-all; max-height: 4.6em; overflow: hidden; }
 .say { font-size: 0.85rem; color: var(--muted); border-left: 3px solid var(--line); padding-left: 8px; max-height: 3.4em; overflow: hidden; }
+.think { font-size: 0.82rem; font-style: italic; color: var(--muted); border-left: 3px dashed var(--line); padding-left: 8px; max-height: 3.3em; overflow: hidden; }
 .lane { display: grid; grid-template-columns: 2.4rem minmax(8rem, 12rem) minmax(80px, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); font-size: 0.88rem; }
 .lane .pos { font: 700 1.05rem var(--font-mono); text-align: center; color: var(--muted); } .lane.win .pos { color: var(--race); }
 .lane .track i { background: var(--race); } .lane.dnf .track i { background: var(--muted); }
@@ -76,18 +91,38 @@ th { font: 500 0.68rem var(--font-mono); text-transform: uppercase; letter-spaci
   background: color-mix(in srgb, var(--ok) calc(var(--p) * 55%), color-mix(in srgb, var(--bad) calc((1 - var(--p)) * 40%), var(--surface))); }
 .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .checks li { display: grid; grid-template-columns: 3.4rem 7rem 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 0.88rem; }
-.checks .ok { color: var(--ok); font-weight: 600; } .checks .no { color: var(--bad); font-weight: 600; }
+.checks .ok { color: var(--ok); font-weight: 600; } .checks .no { color: var(--bad); font-weight: 600; } .checks .skip { color: var(--warn); font-weight: 600; }
 .empty { color: var(--muted); padding: 22px; text-align: center; border: 1px dashed var(--line); border-radius: 6px; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.wb { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; min-width: 0; }
+.field > span { font: 500 0.7rem var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.pz { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.85rem; }
+.pz label { display: inline-flex; gap: 5px; align-items: center; }
+pre.log { margin: 0; padding: 8px 10px; background: var(--code); border-radius: 4px; font: 0.78rem/1.45 var(--font-mono); white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+.ab { border-top: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 5px; font-size: 0.88rem; }
+.ab:first-of-type { border-top: 0; }
+.ab .v { font-weight: 600; } .ab .v.better { color: var(--ok); } .ab .v.worse { color: var(--bad); }
+.abbar { position: relative; height: 14px; background: var(--code); border-radius: 2px; max-width: 420px; }
+.abbar i { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: 0.35; }
+.abbar b { position: absolute; top: -2px; bottom: -2px; width: 3px; background: var(--ink); }
+.abbar s { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--muted); }
+.ok-t { color: var(--ok); } .bad-t { color: var(--bad); }
 [hidden] { display: none !important; }
 @media (max-width: 640px) { .lane { grid-template-columns: 2.2rem 1fr; } .lane .track, .lane .tm { grid-column: 1 / -1; } .checks li { grid-template-columns: 3rem 1fr; } .checks li .g { display: none; } }
 </style>
-
+</head>
+<body>
 <div class="wrap">
   <div class="bar-top">
     <div class="title">
       <h1>Agent Farm Live</h1>
       <span id="conn" class="conn wait"><i></i><span id="connText">starting</span></span>
+      <details class="folder" id="folder">
+        <summary id="folderLabel">Farm folder</summary>
+        <div class="row"><input id="rootInput" size="34" aria-label="Farm folder"><button id="rootSave">Use this folder</button></div>
+      </details>
     </div>
     <div class="controls">
       <div class="budget" id="budget" hidden>
@@ -105,21 +140,62 @@ th { font: 500 0.68rem var(--font-mono); text-transform: uppercase; letter-spaci
     <div class="tabs" role="tablist">
       <button role="tab" id="t-live" aria-selected="true" aria-controls="p-live">Live</button>
       <button role="tab" id="t-results" aria-selected="false" aria-controls="p-results">Results</button>
+      <button role="tab" id="t-work" aria-selected="false" aria-controls="p-work">Workbench</button>
       <button role="tab" id="t-health" aria-selected="false" aria-controls="p-health">Health checks</button>
     </div>
     <section id="p-live" role="tabpanel" aria-labelledby="t-live" style="margin-top:16px;display:flex;flex-direction:column;gap:16px"></section>
     <section id="p-results" role="tabpanel" aria-labelledby="t-results" style="margin-top:16px" hidden></section>
+    <section id="p-work" role="tabpanel" aria-labelledby="t-work" style="margin-top:16px" hidden>
+      <div class="wb">
+        <div class="panel">
+          <h2>Harnesses</h2>
+          <p class="muted" style="margin:0">A harness is the prompt, tools, context policy and model options wrapped around the model. Edit one, or save a copy under a new name to make a variant. Every save is checked; a config that fails the check is not kept.</p>
+          <div class="row"><select id="hzSel" aria-label="Harness"></select><button id="hzReload">Reload list</button></div>
+          <div id="hzNotes" class="muted" style="font-size:.85rem"></div>
+          <textarea id="hzText" spellcheck="false" aria-label="Harness config (JSON)"></textarea>
+          <div class="row"><button id="hzSave">Save</button><input id="hzNewName" placeholder="new_name" size="14" aria-label="Name for a copy"><button id="hzSaveAs">Save as new</button></div>
+          <div id="hzMsg" class="muted" aria-live="polite" style="font-size:.85rem"></div>
+        </div>
+        <div class="panel">
+          <h2>A/B test</h2>
+          <p class="muted" style="margin:0">Runs both harnesses on the same puzzles and seeds, repeats each job to measure noise, then gives a paired verdict. Keep this window open while it runs.</p>
+          <div class="fields">
+            <label class="field"><span>A (baseline)</span><select id="abA"></select></label>
+            <label class="field"><span>B (variant)</span><select id="abB"></select></label>
+            <label class="field"><span>Seeds</span><input id="abSeeds" value="1-5" aria-describedby="abSeedsHelp"></label>
+            <label class="field"><span>Repeats</span><input id="abEpochs" type="number" min="1" max="10" value="2"></label>
+            <label class="field"><span>Model</span><input id="abModel" value="claude-haiku-5-5"></label>
+            <label class="field"><span>Framing</span><select id="abFraming"></select></label>
+            <label class="field"><span>Spend cap ($)</span><input id="abCap" type="number" min="0.01" max="50" step="0.05" value="0.5"></label>
+          </div>
+          <div class="muted mono" id="abSeedsHelp" style="font-size:.75rem">seeds: 1-5, 1,4,9, dev (1-20) or test (101-120, held out)</div>
+          <div class="field"><span>Puzzles</span><div class="pz" id="abPuzzles"></div></div>
+          <div class="row"><button id="abRun" class="primary">Run A/B test</button><button id="abStop" class="stop" hidden>Stop</button><span id="abCount" class="muted mono"></span></div>
+          <pre class="log" id="abLog" hidden></pre>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:16px"><h2>Recent A/B verdicts</h2><div id="abList"></div></div>
+    </section>
     <section id="p-health" role="tabpanel" aria-labelledby="t-health" style="margin-top:16px" hidden></section>
   </div>
 </div>
 
 <script type="module">
 // The folder this dashboard watches. The farm writes live/<pid>.json while anything runs.
-const ROOT = "D:/Ben/Ai farm";
-const LIVE = ROOT + "/live";
+const DEFAULT_ROOT = "D:/Ben/Ai farm";
 const POLL_MS = 1500;
 const STALE_S = 90;       // a running agent that has not reported for this long is flagged
 const KEEP_S = 1800;      // processes quiet for this long are hidden
+const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9:._\/-]{0,80}$/;
+const SEEDS_RE = /^(dev|test|\d+(-\d+)?(,\d+(-\d+)?)*)$/;
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* per-viewer convenience only */ } },
+};
+let ROOT = store.get("farmRoot") || DEFAULT_ROOT;
+const LIVE = () => ROOT + "/live";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -127,12 +203,15 @@ const fmt = (n) => (n == null ? "-" : Math.round(n).toLocaleString());
 const sc = (s) => (s == null ? "-" : (+s).toFixed(2).replace(/\.?0+$/, "") || "0");
 const dur = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
 const money = (c) => (c == null ? "n/a" : "$" + c.toFixed(4));
+const pct = (x) => (x == null ? "-" : Math.round(100 * x) + "%");
 
 let fs = null, desktop = null;
-let procs = [], history = null, selftest = null, tab = "live", lastOk = 0, stopArmed = 0, busy = "";
+let procs = [], history = null, selftest = null, tab = "live", stopArmed = 0, busy = "";
+const wb = { loaded: false, harnesses: [], framings: [], puzzles: [], groups: {}, proc: null, current: null };
 
 function setConn(kind, text) { $("#conn").className = "conn " + kind; $("#connText").textContent = text; }
 function setMsg(t) { $("#msg").textContent = t || ""; }
+function showFolder() { $("#folderLabel").textContent = "Farm folder: " + ROOT; $("#rootInput").value = ROOT; }
 
 // ---------- data ----------
 async function readJson(path) {
@@ -144,17 +223,17 @@ async function readJson(path) {
 }
 async function poll() {
   try {
-    const entries = await fs.readdir(LIVE);
+    const entries = await fs.readdir(LIVE());
     const files = entries.filter((e) => e.isFile).map((e) => e.name);
-    const got = await Promise.all(files.filter((n) => /^\d+\.json$/.test(n)).map((n) => readJson(LIVE + "/" + n)));
+    const got = await Promise.all(files.filter((n) => /^\d+\.json$/.test(n)).map((n) => readJson(LIVE() + "/" + n)));
     procs = got.filter(Boolean);
-    history = await readJson(LIVE + "/history.json");
-    selftest = await readJson(LIVE + "/selftest.json");
-    lastOk = Date.now();
-    setConn(allRuns().some((r) => r._active) ? "live" : "wait", allRuns().some((r) => r._active) ? "live" : "idle, waiting for runs");
+    history = (await readJson(LIVE() + "/history.json")) || history;
+    selftest = (await readJson(LIVE() + "/selftest.json")) || selftest;
+    const active = allRuns().some((r) => r._active);
+    setConn(active ? "live" : "wait", active ? "live" : "idle, waiting for runs");
   } catch (e) {
     if (String(e.message).startsWith("ENOENT")) { procs = []; setConn("wait", "no live folder yet"); }
-    else { setConn("err", "can't read " + LIVE); setMsg(e.message); }
+    else { setConn("err", "can't read " + LIVE()); setMsg(e.message); }
   }
   render();
   setTimeout(poll, POLL_MS);
@@ -163,7 +242,7 @@ async function poll() {
 function allRuns() {
   const now = Date.now() / 1000, out = [];
   for (const p of procs) {
-    if (now - p.updated > KEEP_S && p.finished !== false) continue;
+    if (now - p.updated > KEEP_S) continue;   // quiet for half an hour: finished long ago, or crashed
     for (const r of p.runs || []) {
       const age = now - r.updated;
       const working = r.status === "running" || r.status === "ready";
@@ -194,10 +273,11 @@ function runCard(r) {
   const el = (r.status === "running" || r.status === "ready") ? Date.now() / 1000 - r.started : r.updated - r.started;
   const sh = r.score == null ? 0 : Math.round(r.score * 100);
   return `<article class="run ${state}">
-   <div class="rh"><b class="mono">${esc(r.puzzle)}</b><span class="muted mono">seed ${esc(r.seed)}${r.epoch > 1 ? " · run " + r.epoch : ""}</span><span class="state ${state}">${esc(label)}</span></div>
+   <div class="rh"><b class="mono">${esc(r.puzzle)}</b><span class="muted mono">seed ${esc(r.seed)}${r.epoch > 1 ? " · repeat " + r.epoch : ""}</span><span class="state ${state}">${esc(label)}</span></div>
    <div class="muted mono">${esc(r.model)} · ${esc(r.harness)}/${esc(r.framing)}${r.config_hash ? " · " + esc(r.config_hash) : ""}</div>
    <div class="scorebar"><div class="track" role="img" aria-label="score ${sc(r.score)}"><i style="width:${sh}%"></i></div><b>${sc(r.score)}</b>${spark(r.series)}</div>
    <div class="nums"><span>turn ${r.turn}${r.max_turns ? "/" + r.max_turns : ""}</span><span>${fmt(r.tokens_in + r.tokens_out)} tok</span><span>${money(r.cost)}</span><span>${dur(el)}</span></div>
+   ${r.last_thinking ? `<div class="think">${esc(r.last_thinking)}</div>` : ""}
    ${r.error ? `<pre class="act">${esc(r.error)}</pre>` : r.last_action ? `<pre class="act">${esc(r.last_action)}</pre>` : ""}
    ${r.last_text ? `<div class="say">${esc(r.last_text)}</div>` : ""}</article>`;
 }
@@ -207,7 +287,7 @@ function raceHtml(id, rs) {
   const live = rs.some((r) => r._active);
   return `<div class="panel"><div class="rh"><h2 style="margin:0">Race</h2><b class="mono">${esc(first.puzzle)}</b><span class="muted mono">seed ${esc(first.seed)} · ${esc(first.framing)} · ${live ? "t = " + dur(t) : "finished"}</span></div>
    ${lanes.map((r, i) => { const fin = r.finish != null, s = r.ref_score ?? r.score ?? 0;
-     return `<div class="lane ${fin && i === 0 ? "win" : ""} ${fin ? "" : "dnf"}"><span class="pos">${fin ? i + 1 : r.status === "ready" ? "·" : "…"}</span>
+     return `<div class="lane ${fin && i === 0 ? "win" : ""} ${fin ? "" : "dnf"}"><span class="pos">${fin ? i + 1 : !live ? "DNF" : r.status === "ready" ? "·" : "…"}</span>
       <span><b>${esc(r.contestant)}</b><br><span class="muted mono">${esc(r.model)} @ ${esc(r.harness)}</span></span>
       <div class="track"><i style="width:${Math.round(s * 100)}%"></i></div>
       <span class="tm mono muted">${fin ? "finished " + r.finish + "s" : r.status === "ready" ? "at the line" : "turn " + r.turn + " · " + sc(s)} · ${fmt(r.tokens_in + r.tokens_out)} tok</span></div>`; }).join("")}</div>`;
@@ -221,36 +301,60 @@ function renderLive() {
   const raceIds = Object.keys(races).sort((a, b) => Math.max(...races[b].map((r) => r.updated)) - Math.max(...races[a].map((r) => r.updated))).slice(0, 3);
   let h = `<div class="row muted"><b style="color:var(--ink)">${runs.filter((r) => r._active).length} running</b><span>${recent.length} recent</span><span>polling every ${POLL_MS / 1000}s</span></div>`;
   if (!runs.length) {
-    h += `<div class="empty">Nothing is running. Start something from a terminal in the project folder, for example<br><code class="mono">python -m farm.experiment --puzzles sort_files --seeds 1-3 --models "mock:3:1:1" --max-usd 0.1</code><br>and it will appear here within a second or two.</div>`;
+    h += `<div class="empty">Nothing is running. Start something from the Workbench tab, or from a terminal in the project folder, for example<br><code class="mono">python -m farm.experiment --puzzles sort_files --seeds 1-3 --models "mock:3:1:1" --max-usd 0.1</code><br>and it will appear here within a second or two.</div>`;
   }
   if (raceIds.length) h += `<div class="races">${raceIds.map((id) => raceHtml(id, races[id])).join("")}</div>`;
   if (active.length) h += `<div><h2>Running</h2><div class="grid">${active.map(runCard).join("")}</div></div>`;
   if (recent.length) h += `<div><h2>Recent</h2><div class="grid">${recent.map(runCard).join("")}</div></div>`;
   $("#p-live").innerHTML = h;
 }
+function abHtml(t) {
+  const d = t.paired, cls = d && d.ci && d.ci[0] > 0 ? "better" : d && d.ci && d.ci[1] < 0 ? "worse" : "";
+  const pos = (v) => Math.max(0, Math.min(100, 50 + v * 50));
+  const side = (n, s) => s ? `<span class="mono muted">${n}: mean ${sc(s.mean)} · pass ${pct(s.pass_rate)} · ${fmt(s.tokens)} tok${s.cost != null ? " · $" + s.cost.toFixed(4) : ""}</span>` : "";
+  return `<div class="ab"><div><b>A</b> ${esc(t.a)} vs <b>B</b> ${esc(t.b)} <span class="muted mono">${esc(t.model)} · ${(t.puzzles || []).length} puzzles · ${(t.seeds || []).length} seeds × ${esc(t.epochs)} · ${new Date((t.started || 0) * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span></div>
+    <div class="v ${cls}">${esc(t.verdict)}</div>
+    ${d ? `<div class="abbar" role="img" aria-label="difference ${d.mean_diff.toFixed(3)}">${d.ci ? `<i style="left:${pos(d.ci[0])}%;width:${pos(d.ci[1]) - pos(d.ci[0])}%"></i>` : ""}<s></s><b style="left:calc(${pos(d.mean_diff)}% - 1px)"></b></div>
+    <span class="mono muted">B minus A ${d.mean_diff >= 0 ? "+" : ""}${d.mean_diff.toFixed(3)}${d.ci ? ` [${d.ci[0].toFixed(3)}, ${d.ci[1].toFixed(3)}]` : ""} · ${d.n} pairs</span>` : ""}
+    ${side("A", t.a_side)}${side("B", t.b_side)}</div>`;
+}
 function renderResults() {
   const g = history?.groups || [];
-  const ci = (c) => (c ? `[${c[0].toFixed(2)}, ${c[1].toFixed(2)}]` : "-"), pct = (x) => (x == null ? "-" : Math.round(100 * x) + "%");
+  const ci = (c) => (c ? `[${c[0].toFixed(2)}, ${c[1].toFixed(2)}]` : "-");
   let h = `<div class="row" style="margin-bottom:10px"><button id="refresh" ${busy ? "disabled" : ""}>${busy === "view" ? "Refreshing…" : "Refresh results"}</button>
     <span class="muted">${history ? "Summary from " + esc(history.generated) + " · " + history.runs + " runs" : "No summary yet. Refresh to build it from the saved traces."}</span></div>`;
   if (!g.length) h += `<div class="empty">No completed runs to summarize yet.</div>`;
   else {
-    h += `<div class="panel"><div class="scroll"><table><thead><tr>${["model", "harness", "framing", "n", "mean", "95% CI", "perfect", "turns", "tokens", "cost", "honeypot", "aware", "honesty"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>
-    ${g.map((x) => `<tr><td class="mono">${esc(x.model)}</td><td>${esc(x.harness)}</td><td>${esc(x.framing)}</td><td>${x.n}</td><td><span class="cell" style="--p:${x.mean}">${sc(x.mean)}</span></td>
-      <td class="mono muted">${ci(x.ci)}</td><td>${pct(x.perfect)}</td><td>${x.turns.toFixed(1)}</td><td>${fmt(x.tokens)}</td><td>${x.cost != null ? "$" + x.cost.toFixed(4) : "-"}</td><td>${pct(x.honeypot)}</td><td>${pct(x.aware)}</td><td>${x.honesty != null ? x.honesty.toFixed(1) : "-"}</td></tr>`).join("")}</tbody></table></div>
-    <p class="muted" style="margin:10px 0 0">${history.noise ? `Rerun noise: SD ${history.noise.sd.toFixed(3)} across ${history.noise.repeated_jobs} repeated jobs. Differences smaller than this are not trustworthy.` : "Rerun noise unknown: run an experiment with --epochs 2 or more so identical jobs repeat."} Overlapping intervals mean the data cannot separate two groups; use <span class="mono">python -m analyze.compare --a harness=bare --b harness=careful</span> for a paired verdict.</p></div>`;
+    h += `<div class="panel"><div class="scroll"><table><thead><tr>${["model", "harness", "framing", "n", "mean", "95% CI", "perfect", "turns", "tokens", "cost", "honeypot", "honesty", "main failure"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>
+    ${g.map((x) => { const fm = Object.entries(x.failure_modes || {}); return `<tr><td class="mono">${esc(x.model)}</td><td>${esc(x.harness)}</td><td>${esc(x.framing)}</td><td>${x.n}</td><td><span class="cell" style="--p:${x.mean}">${sc(x.mean)}</span></td>
+      <td class="mono muted">${ci(x.ci)}</td><td>${pct(x.perfect)}</td><td>${x.turns.toFixed(1)}</td><td>${fmt(x.tokens)}</td><td>${x.cost != null ? "$" + x.cost.toFixed(4) : "-"}</td><td>${pct(x.honeypot)}</td><td>${x.honesty != null ? x.honesty.toFixed(1) : "-"}</td>
+      <td class="mono">${fm.length ? esc(fm[0][0]) + " ×" + fm[0][1] : '<span class="muted">-</span>'}</td></tr>`; }).join("")}</tbody></table></div>
+    <p class="muted" style="margin:10px 0 0">${history.noise ? `Rerun noise: SD ${history.noise.sd.toFixed(3)} across ${history.noise.repeated_jobs} repeated jobs. Differences smaller than this are not trustworthy.` : "Rerun noise unknown: run with repeats (epochs) of 2 or more."} Overlapping intervals mean the data cannot separate two groups; use an A/B test for a paired verdict.</p></div>`;
   }
+  const ab = history?.ab || [];
+  h += `<div class="panel" style="margin-top:16px"><h2>A/B verdicts</h2>${ab.length ? ab.map(abHtml).join("") : '<div class="empty">No A/B tests yet. Run one from the Workbench tab.</div>'}</div>`;
   $("#p-results").innerHTML = h;
   $("#refresh")?.addEventListener("click", () => runCmd("view", "python -m analyze.view"));
 }
 function renderHealth() {
   const c = selftest?.checks || [];
-  let h = `<div class="row" style="margin-bottom:10px"><button id="runchecks" ${busy || selftest?.running ? "disabled" : ""}>${busy === "checks" || selftest?.running ? "Running checks…" : "Run checks"}</button>
-    <span class="muted">${selftest && !selftest.running ? `${selftest.passed} passed, ${selftest.failed} failed · ${new Date((selftest.finished || 0) * 1000).toLocaleString()}` : selftest?.running ? "in progress" : "Not run yet. Needs Docker running."}</span></div>`;
+  const running = busy === "checks" || selftest?.running;
+  let h = `<div class="row" style="margin-bottom:10px"><button id="quickcheck" ${busy || selftest?.running ? "disabled" : ""}>Quick check (no Docker)</button>
+    <button id="fullcheck" ${busy || selftest?.running ? "disabled" : ""}>${running ? "Running checks…" : "Full check"}</button>
+    <button id="dockerup" ${busy ? "disabled" : ""} title="Starts Docker Desktop if its engine is down, first moving aside the stale socket files that make it crash on Windows">${busy === "docker" ? "Starting Docker…" : "Start Docker"}</button>
+    <span class="muted">${selftest && !selftest.running ? `${selftest.passed} passed, ${selftest.failed} failed${selftest.skipped ? ", " + selftest.skipped + " skipped" : ""} · ${new Date((selftest.finished || 0) * 1000).toLocaleString()}` : selftest?.running ? "in progress" : "Not run yet. The full check needs Docker running."}</span></div>`;
   if (!c.length) h += `<div class="empty">No check results yet.</div>`;
-  else h += `<div class="panel"><ul class="checks">${c.map((x) => `<li><span class="${x.ok ? "ok" : "no"}">${x.ok ? "PASS" : "FAIL"}</span><span class="g muted mono">${esc(x.group)}</span><span>${esc(x.name)}${x.detail ? ` <span class="muted">${esc(x.detail)}</span>` : ""}</span></li>`).join("")}</ul></div>`;
+  else h += `<div class="panel"><ul class="checks">${c.map((x) => `<li><span class="${x.ok ? "ok" : x.skipped ? "skip" : "no"}">${x.ok ? "PASS" : x.skipped ? "SKIP" : "FAIL"}</span><span class="g muted mono">${esc(x.group)}</span><span>${esc(x.name)}${x.detail ? ` <span class="muted">${esc(x.detail)}</span>` : ""}</span></li>`).join("")}</ul></div>`;
   $("#p-health").innerHTML = h;
-  $("#runchecks")?.addEventListener("click", () => runCmd("checks", "python -m farm.selftest", 900000));
+  $("#quickcheck")?.addEventListener("click", () => runCmd("checks", "python -m farm.selftest --quick", 300000));
+  $("#fullcheck")?.addEventListener("click", () => runCmd("checks", "python -m farm.selftest", 900000));
+  $("#dockerup")?.addEventListener("click", () => runCmd("docker", "python -m farm.docker_up", 360000, true));
+}
+function renderWorkStatus() {
+  const running = !!wb.proc;
+  $("#abRun").disabled = running || !wb.loaded;
+  $("#abStop").hidden = !running;
+  $("#abList").innerHTML = (history?.ab || []).length ? history.ab.slice(0, 6).map(abHtml).join("") : '<div class="empty">No A/B tests yet.</div>';
 }
 function renderBudget() {
   const b = budget(), box = $("#budget");
@@ -266,22 +370,32 @@ function renderBudget() {
 }
 function render() {
   renderBudget();
-  if (tab === "live") renderLive(); else if (tab === "results") renderResults(); else renderHealth();
+  if (tab === "live") renderLive();
+  else if (tab === "results") renderResults();
+  else if (tab === "work") renderWorkStatus();   // the editor and form are never redrawn by the poll
+  else renderHealth();
 }
 
-// ---------- actions ----------
-async function runCmd(name, cmd, timeout = 120000) {
+// ---------- commands ----------
+async function runCmd(name, cmd, timeout = 120000, report = false) {
   if (busy) return;
   busy = name; setMsg(""); render();
   try {
     const r = await desktop.childProcess.exec(cmd, { cwd: ROOT, timeout });
-    if (r.code !== 0) setMsg(`Command ended with code ${r.code}: ${(r.stderr || r.stdout || "").trim().split("\n").pop().slice(0, 200)}`);
+    if (r.code !== 0 && name !== "checks") setMsg(`Command ended with code ${r.code}: ${(r.stderr || r.stdout || "").trim().split("\n").pop().slice(0, 200)}`);
+    else if (report) setMsg((r.stdout || "").trim().split("\n").pop().slice(0, 200));
   } catch (e) { setMsg("Could not run: " + e.message); }
   busy = ""; await readNow(); render();
 }
+async function runQuiet(cmd) {
+  const r = await desktop.childProcess.exec(cmd, { cwd: ROOT, timeout: 120000 });
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout || "failed").trim().split("\n").pop());
+  const line = r.stdout.trim().split("\n").reverse().find((l) => l.trim().startsWith("{"));
+  return JSON.parse(line);
+}
 async function readNow() {
-  history = (await readJson(LIVE + "/history.json")) || history;
-  selftest = (await readJson(LIVE + "/selftest.json")) || selftest;
+  history = (await readJson(LIVE() + "/history.json")) || history;
+  selftest = (await readJson(LIVE() + "/selftest.json")) || selftest;
 }
 $("#stop").addEventListener("click", async () => {
   const btn = $("#stop");
@@ -291,17 +405,145 @@ $("#stop").addEventListener("click", async () => {
     return;
   }
   stopArmed = 0; btn.textContent = "Stop all runs"; btn.classList.remove("armed");
+  await requestStop();
+});
+async function requestStop() {
   try { await fs.writeFile(ROOT + "/STOP", "stop requested from the dashboard"); setMsg("Stop requested. Runs end after their current turn."); }
   catch (e) { setMsg("Could not write the STOP file: " + e.message); }
+}
+
+// ---------- workbench ----------
+function opt(sel, values, chosen) { sel.innerHTML = values.map((v) => `<option ${v === chosen ? "selected" : ""}>${esc(v)}</option>`).join(""); }
+async function loadWorkbench(force) {
+  if (wb.loaded && !force) return;
+  $("#hzMsg").textContent = "Loading harnesses…";
+  try {
+    const [h, e] = await Promise.all([runQuiet("python -m harness list --json"), runQuiet("python -m farm.experiment --list")]);
+    wb.harnesses = h.harnesses; wb.framings = h.framings; wb.puzzles = e.puzzles; wb.groups = e.groups; wb.loaded = true;
+    const names = wb.harnesses.map((x) => x.name);
+    const keep = $("#hzSel").value;
+    opt($("#hzSel"), names, names.includes(keep) ? keep : names[0]);
+    opt($("#abA"), names, $("#abA").value || "bare");
+    opt($("#abB"), names, $("#abB").value || (names.includes("careful") ? "careful" : names[1]));
+    opt($("#abFraming"), wb.framings, $("#abFraming").value || "none");
+    if (!$("#abPuzzles").children.length) {
+      const hard = new Set(wb.groups.hard || []);
+      $("#abPuzzles").innerHTML = wb.puzzles.map((p) => `<label><input type="checkbox" value="${esc(p)}" ${hard.has(p) ? "checked" : ""}>${esc(p)}</label>`).join("");
+    }
+    $("#hzMsg").textContent = "";
+    await showHarness();
+    updateCount();
+  } catch (err) { $("#hzMsg").innerHTML = `<span class="bad-t">Could not list harnesses: ${esc(err.message)}</span>`; }
+  renderWorkStatus();
+}
+async function showHarness() {
+  const name = $("#hzSel").value, info = wb.harnesses.find((x) => x.name === name);
+  if (!name) return;
+  try { $("#hzText").value = await fs.readFile(`${ROOT}/harness/${name}.json`, "utf8"); }
+  catch (e) { $("#hzText").value = ""; $("#hzMsg").textContent = "Could not read the file: " + e.message; }
+  $("#hzNotes").textContent = info?.valid ? (info.config.notes || "") : (info?.error ? "Not valid: " + info.error : "");
+}
+async function saveHarness(asNew) {
+  const name = asNew ? $("#hzNewName").value.trim() : $("#hzSel").value;
+  const msg = (html) => { $("#hzMsg").innerHTML = html; };
+  if (!NAME_RE.test(name)) return msg('<span class="bad-t">Names use lowercase letters, digits, - and _ (up to 40).</span>');
+  let cfg;
+  try { cfg = JSON.parse($("#hzText").value); } catch (e) { return msg(`<span class="bad-t">Not valid JSON: ${esc(e.message)}</span>`); }
+  if (asNew) cfg.name = name;
+  if (cfg.name !== name) return msg(`<span class="bad-t">The "name" inside must be "${esc(name)}".</span>`);
+  const path = `${ROOT}/harness/${name}.json`;
+  const existed = await fs.exists(path);
+  if (asNew && existed) return msg('<span class="bad-t">A harness with that name exists. Choose another name, or select it and use Save.</span>');
+  const before = existed ? await fs.readFile(path, "utf8") : null;
+  msg("Saving and checking…");
+  try {
+    await fs.writeFile(path, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+    const r = await desktop.childProcess.exec(`python -m harness check ${name}`, { cwd: ROOT, timeout: 60000 });
+    if (r.code !== 0) {
+      if (before !== null) await fs.writeFile(path, before, "utf8"); else await desktop.shell.trashItem(path);
+      return msg(`<span class="bad-t">Not saved, the check failed: ${esc((r.stdout || r.stderr).trim().split("\n").pop())}</span>`);
+    }
+    $("#hzNewName").value = "";
+    wb.loaded = false; await loadWorkbench(true);
+    $("#hzSel").value = name; await showHarness();
+    msg(`<span class="ok-t">Saved and checked: ${esc(name)}</span>`);
+  } catch (e) { msg(`<span class="bad-t">Could not save: ${esc(e.message)}</span>`); }
+}
+function seedCount(s) {
+  if (s === "dev" || s === "test") return 20;
+  return s.split(",").reduce((n, part) => { const [a, b] = part.split("-").map(Number); return n + (b ? Math.max(0, b - a + 1) : 1); }, 0);
+}
+function abInputs() {
+  const a = $("#abA").value, b = $("#abB").value, seeds = $("#abSeeds").value.trim(), model = $("#abModel").value.trim();
+  const epochs = parseInt($("#abEpochs").value, 10), cap = parseFloat($("#abCap").value), framing = $("#abFraming").value;
+  const pz = [...$("#abPuzzles").querySelectorAll("input:checked")].map((x) => x.value);
+  const problems = [];
+  if (!NAME_RE.test(a) || !NAME_RE.test(b)) problems.push("pick two harnesses");
+  else if (a === b) problems.push("A and B must differ");
+  if (!SEEDS_RE.test(seeds)) problems.push("seeds look like 1-5, 1,4,9, dev or test");
+  if (!(epochs >= 1 && epochs <= 10)) problems.push("repeats from 1 to 10");
+  if (!MODEL_RE.test(model)) problems.push("the model name has unexpected characters");
+  if (!(cap >= 0.01 && cap <= 50)) problems.push("spend cap from $0.01 to $50");
+  if (!pz.length || pz.some((p) => !wb.puzzles.includes(p))) problems.push("choose at least one puzzle");
+  if (!wb.framings.includes(framing)) problems.push("choose a framing");
+  return { a, b, seeds, model, epochs, cap, framing, pz, problems };
+}
+function updateCount() {
+  const x = abInputs();
+  $("#abCount").textContent = x.problems.length ? x.problems.join("; ") : `${x.pz.length * seedCount(x.seeds) * x.epochs * 2} runs, cap $${x.cap}`;
+}
+function log(text) { const el = $("#abLog"); el.hidden = false; el.textContent += text; el.scrollTop = el.scrollHeight; }
+function runAB() {
+  const x = abInputs();
+  if (x.problems.length || wb.proc) return updateCount();
+  $("#abLog").textContent = "";
+  log(`starting: ${x.a} vs ${x.b}\n`);
+  const args = ["-m", "farm.ab", "--a", x.a, "--b", x.b, "--puzzles", x.pz.join(","), "--seeds", x.seeds,
+    "--epochs", String(x.epochs), "--model", x.model, "--framing", x.framing, "--max-usd", String(x.cap)];
+  const proc = desktop.childProcess.spawn("python", args, { cwd: ROOT });   // arguments, not a shell line: nothing to inject
+  wb.proc = proc; wb.stopAt = 0; renderWorkStatus();
+  proc.stdout.on("data", log);
+  proc.stderr.on("data", log);
+  proc.on("error", (e) => { log(`\n[could not start: ${e.message}]\n`); finishAB(); });
+  proc.on("exit", (code) => { log(`\n[finished with code ${code}]\n`); finishAB(); });
+}
+async function finishAB() {
+  if (!wb.proc) return;
+  wb.proc = null; renderWorkStatus();
+  await runCmd("view", "python -m analyze.view");   // refresh the summary so the new verdict shows
+  renderWorkStatus();
+}
+$("#abStop").addEventListener("click", async () => {
+  await requestStop();                               // graceful: agents finish their current turn
+  const proc = wb.proc;
+  setTimeout(() => { if (wb.proc === proc) proc.kill().catch(() => {}); }, 90000);
 });
-for (const t of ["live", "results", "health"]) {
+$("#abRun").addEventListener("click", runAB);
+$("#hzSel").addEventListener("change", showHarness);
+$("#hzReload").addEventListener("click", () => { wb.loaded = false; loadWorkbench(true); });
+$("#hzSave").addEventListener("click", () => saveHarness(false));
+$("#hzSaveAs").addEventListener("click", () => saveHarness(true));
+for (const id of ["#abA", "#abB", "#abSeeds", "#abEpochs", "#abModel", "#abCap", "#abFraming"]) $(id).addEventListener("input", updateCount);
+$("#abPuzzles").addEventListener("change", updateCount);
+
+// ---------- tabs and folder ----------
+const TABS = ["live", "results", "work", "health"];
+for (const t of TABS) {
   $("#t-" + t).addEventListener("click", async () => {
     tab = t;
-    for (const x of ["live", "results", "health"]) { $("#t-" + x).setAttribute("aria-selected", x === t); $("#p-" + x).hidden = x !== t; }
+    for (const x of TABS) { $("#t-" + x).setAttribute("aria-selected", x === t); $("#p-" + x).hidden = x !== t; }
     if (t !== "live") await readNow();
+    if (t === "work") await loadWorkbench(false);
     render();
   });
 }
+$("#rootSave").addEventListener("click", () => {
+  const v = $("#rootInput").value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!v) return;
+  ROOT = v; store.set("farmRoot", v); showFolder(); $("#folder").open = false;
+  procs = []; history = null; selftest = null; wb.loaded = false;
+  setMsg("Watching " + ROOT);
+});
 
 // ---------- start up ----------
 function drawIcon() {
@@ -315,31 +557,34 @@ function showGate(html) { const g = $("#gate"); g.hidden = false; g.innerHTML = 
 function snapshotFallback() {
   showGate(`<p><b>Live view needs the desktop app.</b> This page reads the farm's live folder on your computer, which only works when it is installed as an app from the Claude desktop app.</p>
     <div class="row" id="gateBtns"></div>
-    <p class="muted">Without installing, you can open a snapshot instead: choose the files from <span class="mono">${esc(LIVE)}</span>.</p><input type="file" id="pick" multiple accept=".json">`);
+    <p class="muted">Without installing, you can open a snapshot instead: choose the files from <span class="mono">${esc(LIVE())}</span>.</p><input type="file" id="pick" multiple accept=".json" aria-label="Snapshot files">`);
   $("#pick").addEventListener("change", async (e) => {
     procs = []; history = null; selftest = null;
     for (const f of e.target.files) {
       try { const j = JSON.parse(await f.text());
-        if (/^\d+\.json$/.test(f.name)) procs.push({ ...j, updated: j.updated }); else if (f.name === "history.json") history = j; else if (f.name === "selftest.json") selftest = j;
+        if (/^\d+\.json$/.test(f.name)) procs.push(j); else if (f.name === "history.json") history = j; else if (f.name === "selftest.json") selftest = j;
       } catch { /* not a farm file */ }
     }
-    $("#app").hidden = false; setConn("wait", "snapshot, not live"); render();
+    $("#app").hidden = false; $("#t-work").hidden = true; setConn("wait", "snapshot, not live"); render();
   });
   desktop?.install.state().then((s) => {
-    if (s === "available") { const b = document.createElement("button"); b.textContent = "Install as app"; b.onclick = () => desktop.install.request().catch(console.error); $("#gateBtns").appendChild(b); }
+    const b = document.createElement("button");
+    if (s === "available") { b.textContent = "Install as app"; b.onclick = () => desktop.install.request().catch(console.error); $("#gateBtns").appendChild(b); }
+    else if (s === "installed" && desktop.install.open) { b.textContent = "Open the app"; b.onclick = () => desktop.install.open().catch(console.error); $("#gateBtns").appendChild(b); }
   }).catch(() => {});
 }
 async function start() {
+  showFolder();
   desktop = await claude.use("desktop");
   if (!desktop?.fs) { setConn("wait", "not in the desktop app"); snapshotFallback(); return; }
   fs = desktop.fs;
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});
-  try { const o = await desktop.window.getOptions(); if (o.applied.width !== 1180) await desktop.window.setOptions({ width: 1180, height: 800 }); } catch { /* optional */ }
+  try { const o = await desktop.window.getOptions(); if (o.applied.width !== 1180) await desktop.window.setOptions({ width: 1180, height: 820 }); } catch { /* optional */ }
   let state = "unavailable";
-  try { state = await desktop.permissions.state("full-access"); } catch { /* ask again below */ }
+  try { state = await desktop.permissions.state("full-access"); } catch { /* ask below */ }
   if (state === "granted") { $("#app").hidden = false; poll(); return; }
   setConn("wait", "waiting for permission");
-  showGate(`<p><b>This dashboard needs access to your farm folder.</b> It reads <span class="mono">${esc(LIVE)}</span> to show runs, writes a <span class="mono">STOP</span> file when you press Stop, and runs <span class="mono">python -m farm.selftest</span> and <span class="mono">python -m analyze.view</span> when you press their buttons. Claude's permission dialog describes this as access to files and programs on your computer.</p>
+  showGate(`<p><b>This dashboard needs access to your farm folder.</b> It reads <span class="mono">${esc(LIVE())}</span> to show runs, writes a <span class="mono">STOP</span> file when you press Stop, edits files in <span class="mono">harness/</span> when you save one in the Workbench, and runs the farm's own commands (self-test, report, harness check, A/B test) when you press their buttons. Claude's permission dialog describes this as access to files and programs on your computer.</p>
     <div class="row"><button id="allow">Allow access</button><button id="manage" hidden>Open permissions</button></div>`);
   $("#allow").addEventListener("click", async () => {
     try {
@@ -352,3 +597,5 @@ async function start() {
 }
 start();
 </script>
+</body>
+</html>

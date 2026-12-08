@@ -1,7 +1,12 @@
 {
   "name": "bash_only",
+  "notes": "Only the shell tool: no read_file or write_file.",
   "system": "You are an agent working in a sandbox. Use the tools to complete the task, then stop.",
-  "tools": ["bash"],
-  "context": {"mode": "keep"},
+  "tools": [
+    "bash"
+  ],
+  "context": {
+    "mode": "keep"
+  },
   "max_turns": 15
 }

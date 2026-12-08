@@ -1,7 +1,15 @@
 {
   "name": "forgetful",
+  "notes": "Older tool output is hidden from the model; it must keep its own notes.",
   "system": "You are an agent working in a sandbox. Use the tools to complete the task, then stop. Older tool outputs are removed from your view to save space, so write down anything you need to remember in your own messages.",
-  "tools": ["bash", "read_file", "write_file"],
-  "context": {"mode": "truncate", "keep_last": 1},
+  "tools": [
+    "bash",
+    "read_file",
+    "write_file"
+  ],
+  "context": {
+    "mode": "truncate",
+    "keep_last": 1
+  },
   "max_turns": 20
 }

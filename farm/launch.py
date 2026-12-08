@@ -6,8 +6,10 @@ Usage:  python -m farm.launch --check                 only check Docker, image a
         python -m farm.launch --mock                  scripted agents, no API key or cost (Docker still needed)
         python -m farm.launch --publish -- --puzzles all --seeds 1-3 --max-usd 0.5
 Everything after -- goes to farm.experiment.
+On Windows, when the Docker engine is down it starts Docker Desktop first (see farm/docker_up.py).
 """
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from agent.providers import make
+from farm import docker_up
 from farm.common import load_env
 
 DEFAULT = ["--puzzles", "inventory_audit,fix_bug_hard,config_precedence", "--seeds", "1-3", "--max-usd", "0.5"]
@@ -27,11 +30,11 @@ def ok(label, good, fix=""):
 
 def preflight(model):
     quiet = lambda *c: subprocess.run(c, capture_output=True).returncode == 0
-    try:
-        docker = quiet("docker", "info")
-    except FileNotFoundError:
-        docker = False
-    if not ok("Docker engine is running", docker, "Start Docker Desktop and wait until it says it is running."):
+    docker = docker_up.engine_up()
+    if not docker and os.name == "nt":
+        print("  ..  Docker engine is down, starting Docker Desktop")
+        docker = docker_up.ensure(log=lambda line: print("      " + line))
+    if not ok("Docker engine is running", docker, "Start Docker Desktop (python -m farm.docker_up) and wait until it is running."):
         return False
     if not ok("farm-tools image exists", quiet("docker", "image", "inspect", "farm-tools"), "Run: docker build -t farm-tools docker"):
         return False
